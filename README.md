@@ -72,6 +72,8 @@ We test it on thousands of real messages and publish the misses too. Measured on
 
 That last row is the weak spot: CatPhish is too careful with genuine debt collectors and bank alerts. [How we tested](./docs/benchmark.md) has every number, and what each one can't tell you.
 
+**Read the research paper: [How we learned to trust CatPhish AI](https://catphishai.com/research).** It shows what CatPhish catches, what it misses, and how we tested it, in charts.
+
 ## The daily limit
 
 Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.

@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How we learned to trust CatPhish AI</title>
+<meta name="description" content="We tested CatPhish on thousands of real messages. What it catches, what it misses, and where you shouldn't lean on it.">
+<link rel="canonical" href="https://catphishai.com/research">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="CatPhish AI">
+<meta property="og:title" content="How we learned to trust CatPhish AI">
+<meta property="og:description" content="We tested CatPhish on thousands of real messages. What it catches, what it misses, and where you shouldn't lean on it.">
+<meta property="og:url" content="https://catphishai.com/research">
+<meta property="og:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<meta name="theme-color" content="#0A0A0A">
+<style>
+  /* CatPhish colours and type. Both faces are under the SIL Open Font License
+     and sit in this file, so the page asks no font host for anything. */
+@font-face{font-family:Figtree;src:url('/static/fonts/figtree.woff2') format('woff2');
+  font-weight:300 900;font-style:normal;font-display:swap;
+  unicode-range:U+A1-A8,U+AA-AC,U+AE-B6,U+B8-FF,U+102,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+201A,U+201E,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215;}
+@font-face{font-family:Figtree;src:url('/static/fonts/figtree-latin.woff2') format('woff2');
+  font-weight:300 900;font-style:normal;font-display:swap;unicode-range:U+20-7E,U+A0,U+A9,U+B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026;}
+@font-face{font-family:Gabarito;src:url('/static/fonts/gabarito.woff2') format('woff2');
+  font-weight:400 900;font-style:normal;font-display:swap;
+  unicode-range:U+A1-A8,U+AA-AC,U+AE-B6,U+B8-FF,U+102,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+323,U+2002,U+2009,U+200B,U+201A,U+201E,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212;}
+@font-face{font-family:Gabarito;src:url('/static/fonts/gabarito-latin.woff2') format('woff2');
+  font-weight:400 900;font-style:normal;font-display:swap;unicode-range:U+20-7E,U+A0,U+A9,U+B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026;}
+  :root {
+    color-scheme: dark;
+    --bg: #0A0A0A; --panel: #171717; --line: #2A2A2A; --line-strong: #3D3D3D; --edge: #6E6E6E;
+    --ink: #F6F6F6; --dim: #A8A8A8; --red: #FF6257;
+    --cat: #FF8B2B; --cat-ink: #0A0A0A; --chart-blue: #FF8B2B;
+    --r-control: 10px; --r-panel: 14px; --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --font-display: Gabarito, Figtree, "Segoe UI", system-ui, sans-serif;
+    --font-body: Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 0.9375rem; line-height: 1.55;
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+  a { color: var(--ink); text-decoration: none; text-decoration-thickness: 1px; text-underline-offset: 3px; transition: color 0.15s var(--ease); }
+  a:hover { text-decoration: underline; }
+  :where(p, li, td, th) a { text-decoration: underline; }
+  :where(p, li, td, th) a:hover { color: var(--dim); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 700; line-height: 1.05; margin: 0; letter-spacing: -0.025em; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  td, th { font-variant-numeric: tabular-nums; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid var(--ink); border-radius: var(--r-control);
+    background: var(--ink); color: var(--bg); font-weight: 600; line-height: 1.3; white-space: nowrap; transition: background-color 0.18s var(--ease), border-color 0.18s var(--ease); }
+  .btn:hover { background: #D9D9D9; border-color: #D9D9D9; text-decoration: none; }
+  #skip { position: absolute; left: 16px; top: -80px; z-index: 90; }
+  #skip:focus { top: 12px; }
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.001ms !important; scroll-behavior: auto !important; } }
+
+  /* ---------------------------------------------------------------- top bar */
+  .bar { display: flex; align-items: center; gap: 8px; padding: 16px var(--side); border-bottom: 1px solid var(--line); }
+  .bar .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-right: auto; font-family: var(--font-display); font-weight: 600; font-size: 1.375rem; letter-spacing: -0.01em; line-height: 1; }
+  .bar .brand:hover { text-decoration: none; }
+  .bar .brand svg { width: 32px; height: 32px; }
+  .bar .quiet { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--dim); }
+  .bar .quiet:hover { color: var(--ink); }
+  .bar .btn { margin-left: 8px; }
+</style>
+<style>
+  /* Every number on this page comes from docs/benchmark.md. Change them together. */
+  :root { --side: max(28px, calc((100vw - 1328px) / 2)); --checks: #8C8C8C; --ai: var(--chart-blue); }
+  .trust { padding: 0 var(--side) 24px; font-size: 1.0625rem; line-height: 1.6; }
+  .trust p { margin: 0 0 16px; }
+  .trust p:last-child { margin-bottom: 0; }
+  .trust h2 { font-size: clamp(1.875rem, 2.8vw, 2.5rem); margin: 0 0 20px; }
+  .trust h3 { font-size: 1.5rem; line-height: 1.15; margin: 0 0 12px; }
+  .dim { color: var(--dim); }
+
+  /* Words on the left, the picture that explains them on the right. */
+  .pair { display: grid; grid-template-columns: 5fr 7fr; gap: 32px 64px; }
+  .pair > * { min-width: 0; }
+  .trust > section { padding: 72px 0; border-top: 1px solid var(--line); }
+  .trust > section > .pair + .pair { margin-top: 72px; }
+
+  /* ------------------------------------------------------------- opening */
+  .open { padding: 48px 0 72px; align-items: center; }
+  .open h1 { font-size: clamp(2.75rem, 5.2vw, 4.75rem); line-height: 0.96; letter-spacing: -0.035em; }
+  .by { display: inline-flex; align-items: center; gap: 12px; margin-top: 28px; padding: 12px 20px 12px 12px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); }
+  .by p { margin: 0; color: var(--dim); font-size: 0.9375rem; line-height: 1.4; }
+  .by i { font-style: normal; }
+  .by b { display: block; color: var(--ink); font-size: 1rem; font-weight: 600; }
+  .face { position: relative; flex: none; width: 48px; height: 48px; border-radius: 50%; overflow: hidden; background: var(--line); box-shadow: 0 0 0 1px var(--line-strong); }
+  .face > * { position: absolute; inset: 0; display: block; width: 48px; height: 48px; }
+  .face img { object-fit: cover; color: transparent; }
+  .open .sub { margin: 20px 0 0; max-width: 27em; font-size: 1.1875rem; line-height: 1.45; font-style: italic; }
+
+  /* The card is the cat: its ears and eyes stand on the top edge. */
+  .den { position: relative; overflow: hidden; border-radius: 28px; background: var(--cat); color: var(--cat-ink); padding: 32px 48px 0; }
+  .den figcaption { min-height: 84px; max-width: 60%; font-size: 1.125rem; font-weight: 600; line-height: 1.3; }
+  .den figcaption span { display: block; font-weight: 400; font-size: 0.9375rem; margin-top: 4px; }
+  .den .ears { position: absolute; bottom: calc(100% - 6px); right: 40px; width: 168px; }
+  .den .body { position: relative; padding: 32px 32px 28px; border-radius: 16px 16px 0 0; background: #0A0A0A; color: #F6F6F6; }
+  .dots { display: block; width: 100%; fill: none; stroke-linecap: round; stroke-dasharray: 0.01 9.99; }
+  .dots path { stroke-width: 6.6; }
+  .dots .hole { stroke-width: 4.4; }
+  .tally { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 16px; margin: 24px 0 0; }
+  .tally div { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; align-items: center; }
+  .tally dt { font-family: var(--font-display); font-size: 2rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+  .tally dd { grid-column: 2; margin: 4px 0 0; color: #A8A8A8; font-size: 0.9375rem; line-height: 1.35; }
+  .spot { display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--checks); }
+  .spot.ai { background: var(--ai); }
+  .den .spot.ai { background: var(--cat); }
+  .spot.none { background: none; border: 2px solid var(--ink); }
+  .den .spot.none { border-color: #F6F6F6; }
+
+  /* -------------------------------------------------------------- charts */
+  figure { margin: 0; }
+  .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 48px 64px; margin-top: 56px; }
+  .figs > * { min-width: 0; }
+  figcaption.cap { margin-top: 16px; color: var(--dim); font-size: 0.9375rem; line-height: 1.5; }
+  figcaption.cap b { color: var(--ink); font-weight: 600; }
+  .key { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 24px; padding: 0; list-style: none; font-size: 0.9375rem; color: var(--dim); }
+  .key li { display: flex; align-items: center; gap: 8px; }
+  .key .spot { width: 11px; height: 11px; }
+  /* Positions across are percentages, so the letters keep their size on a phone. */
+  .plot { padding: 28px 0 52px 44px; position: relative; }
+  .plot svg { display: block; width: 100%; height: 300px; overflow: visible; }
+  .plot text { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; fill: var(--ink); font: 600 0.875rem var(--font-body); }
+  .plot .tick { fill: var(--dim); font-weight: 400; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+  .plot .grid { stroke: var(--line); }
+  .plot .base { stroke: var(--line-strong); }
+  .plot .way { stroke: var(--edge); stroke-width: 2; }
+  .plot .range { stroke: var(--checks); stroke-width: 2; opacity: 0.6; }
+  .plot .range.ai { stroke: var(--ai); }
+  .plot circle { fill: var(--checks); stroke: var(--bg); stroke-width: 2; }
+  .plot circle.ai { fill: var(--ai); }
+  .plot .in { fill: #0A0A0A; stroke: none; }
+  .plot .in.last { fill: var(--bg); }
+  .plot .past { stroke: var(--ink); stroke-width: 2; }
+  .plot .whisk { stroke: var(--bg); stroke-width: 2; }
+  .axis { position: absolute; margin: 0 !important; color: var(--dim); font-size: 0.8125rem; line-height: 1.2; }
+  .axis.up { left: 0; top: 0; }
+  .axis.over { right: 0; bottom: 4px; }
+  .numbers { margin-top: 8px; font-size: 0.875rem; }
+  .numbers summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--dim); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .numbers summary:hover { color: var(--ink); }
+
+  /* -------------------------------------------------------------- tables */
+  .t { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.4; }
+  .t th, .t td { padding: 14px 16px 14px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+  .t th:last-child, .t td:last-child { padding-right: 0; }
+  .t thead th { padding-top: 0; border-top: 0; color: var(--dim); font-size: 0.875rem; vertical-align: bottom; }
+  .t tbody th { font-weight: 600; }
+  .t small { display: block; font-weight: 400; color: var(--dim); font-size: 0.8125rem; }
+  .t .big { display: block; font-family: var(--font-display); font-size: 2rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+
+  /* The four ways a message can end. */
+  .boxes { margin: -8px; }
+  .four { border-collapse: separate; border-spacing: 8px; width: 100%; table-layout: fixed; }
+  .four th { font-weight: 400; color: var(--dim); font-size: 0.9375rem; text-align: left; padding: 0 4px 4px; }
+  .four tbody th { padding: 0; vertical-align: middle; }
+  .four .side { width: 7.5em; }
+  .four td.corner { height: auto; padding: 0; background: none; box-shadow: none; }
+  .four td { height: 168px; padding: 20px; vertical-align: top; border-radius: var(--r-panel); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+  .four td.unseen { background: none; box-shadow: none; border: 2px dashed var(--line-strong); padding: 18px; }
+  .four .n { display: block; font-family: var(--font-display); font-size: 2.75rem; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+  .four b { display: block; margin-top: 6px; font-weight: 600; }
+  .four span.who { color: var(--dim); font-size: 0.9375rem; }
+
+  /* The layers of a scan, on or off. */
+  .on, .off { display: flex; align-items: flex-start; gap: 10px; }
+  .on::before, .off::before { content: ""; box-sizing: border-box; flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; background: var(--ink); }
+  .off { color: var(--dim); }
+  .off::before { background: none; border: 2px solid var(--edge); }
+  .layers th, .layers td { padding-top: 18px; padding-bottom: 18px; }
+  .layers tbody th { font-size: 1.0625rem; }
+  .layers small { margin-top: 2px; }
+  .layers { table-layout: fixed; }
+  .layers th:first-child { width: 40%; }
+
+  /* What each part adds: one bar for each count. */
+  .bars td { width: 34%; vertical-align: middle; font-variant-numeric: tabular-nums; }
+  .trust .bars th:last-child, .trust .bars td:last-child { padding-right: 16px; }
+  .bars tbody th { vertical-align: middle; }
+  .bars td > div { display: flex; align-items: center; gap: 8px; }
+  .bars i { display: block; height: 14px; border-radius: 0 4px 4px 0; background: var(--checks); width: calc((100% - 2.75em) * var(--n) / 284); }
+  .bars .bad i { background: var(--red); }
+  .bars .rest { color: var(--dim); }
+
+  /* ------------------------------------------------------------ pipeline */
+  .pipe { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0 20px; margin: 48px 0 0; padding: 0; list-style: none; }
+  .pipe li { position: relative; font-size: 0.9375rem; line-height: 1.4; color: var(--dim); }
+  .pipe .step svg { position: relative; z-index: 1; display: block; width: 72px; height: 72px; margin-bottom: 16px; padding: 12px; border-radius: 16px;
+    background: var(--panel); border: 1px solid var(--line-strong); color: var(--ink); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .pipe .step:not(.last)::before { content: ""; position: absolute; top: 36px; left: 72px; width: calc(100% - 52px); height: 1px; background: var(--edge); }
+  .pipe b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 1rem; font-weight: 600; }
+  .pipe .f { fill: currentColor; stroke: none; }
+  .pipe .o { fill: var(--ai); stroke: none; }
+  .pipe .again { grid-column: 5 / 8; margin-top: 24px; padding: 14px 20px 14px; border: 1px solid var(--edge); border-top: 0; border-radius: 0 0 16px 16px; text-align: center; }
+  .pipe .again::before { content: ""; position: absolute; left: -5px; top: -1px; width: 8px; height: 8px; border: solid var(--edge); border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 64px; margin-top: 64px; }
+
+  /* ------------------------------------------------- genuine look-alikes */
+  .odd { align-self: center; }
+  .odd .dots { margin-bottom: 20px; }
+  .odd .key { margin: 0; }
+  .lessons { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 64px; }
+  .lessons b { display: block; margin-bottom: 6px; font-family: var(--font-display); font-size: 1.375rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
+  .trust ul.plain { margin: 0; padding: 0; list-style: none; }
+  .trust ul.plain li { padding: 14px 0; border-top: 1px solid var(--line); }
+  .trust ul.plain li:first-child { padding-top: 0; border-top: 0; }
+
+  /* ------------------------------------------------------------ appendix */
+  .fold { border-top: 1px solid var(--line); }
+  .fold details { border-bottom: 1px solid var(--line); }
+  .fold summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; cursor: pointer; list-style: none; font-weight: 600; }
+  .fold summary::-webkit-details-marker { display: none; }
+  .fold summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .fold details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+  .fold .in { padding: 0 0 24px; color: var(--dim); font-size: 0.9375rem; overflow-wrap: anywhere; }
+  .fold .in li { margin: 8px 0; }
+  .fold .in ul { margin: 0; padding-left: 1.2em; }
+  .fold .t th { color: var(--ink); }
+
+  .end { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 20px var(--side) 48px; border-top: 1px solid var(--line); font-size: 0.9375rem; }
+  .end a { padding: 10px 0; color: var(--dim); }
+
+  @media (max-width: 68.75em) {
+    .pair, .open { grid-template-columns: minmax(0, 1fr); }
+    .den figcaption { max-width: 55%; }
+    /* The steps run down the page, along one line. */
+    .pipe { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 32px; }
+    .pipe .step { min-height: 68px; padding: 0 0 14px 72px; }
+    .pipe .step svg { position: absolute; left: 0; top: 0; width: 52px; height: 52px; padding: 8px; border-radius: 12px; }
+    .pipe .step:not(.last)::before { top: 52px; left: 26px; width: 1px; height: calc(100% - 52px); }
+    .pipe .again { grid-column: 1; margin: 0; padding: 14px 16px; border: 1px solid var(--edge); border-radius: 12px; text-align: left; }
+    .pipe .again::before { left: 22px; top: -5px; background: var(--bg); }
+  }
+  @media (max-width: 56.25em) {
+    :root { --side: 20px; }
+    .bar { gap: 4px; padding-top: 8px; padding-bottom: 8px; }
+    .bar .wide { display: none; }
+    .bar .quiet { padding: 0 8px; }
+    .bar .btn { margin-left: 4px; padding: 10px 14px; }
+    .by { margin-top: 24px; padding-right: 12px; }
+    .by p { font-size: 0.875rem; }
+    .trust { font-size: 1rem; }
+    .trust > section { padding: 40px 0; }
+    .trust > section > .pair + .pair { margin-top: 44px; }
+    .trust h2 { margin-bottom: 16px; }
+    .pair > h2 { margin-bottom: -12px; }
+    .trust p { margin-bottom: 12px; }
+    .open { padding: 28px 0 48px; }
+    .open .sub { font-size: 1.0625rem; }
+    .pair { gap: 28px; }
+    .figs, .three, .lessons { grid-template-columns: minmax(0, 1fr); }
+    .figs { margin-top: 36px; }
+    .three { margin-top: 40px; gap: 28px; }
+    .lessons { gap: 20px; }
+    .trust ul.plain li { padding: 10px 0; }
+    .den { border-radius: 20px; padding: 20px 16px 0; }
+    .den figcaption { min-height: 78px; max-width: 56%; padding: 0 0 14px 4px; font-size: 1rem; }
+    .den figcaption span { font-size: 0.875rem; }
+    .den .ears { right: 12px; width: 124px; }
+    .den .body { padding: 20px 16px; }
+    .tally { gap: 12px; }
+    .tally div { display: block; }
+    .tally .spot { margin-bottom: 8px; }
+    .tally dt { font-size: 1.625rem; }
+    .tally dd { font-size: 0.8125rem; }
+    .plot svg { height: 260px; }
+    #figure-2 .plot svg { height: 190px; }
+    .trust .bars th, .trust .bars td { padding-top: 9px; padding-bottom: 9px; }
+    .layers th, .layers td { padding-top: 12px; padding-bottom: 12px; }
+    .four .side { width: 4.75em; }
+    .four td { height: 132px; padding: 14px; line-height: 1.35; }
+    .four td.corner { height: auto; padding: 0; }
+    .four td.unseen { padding: 12px; }
+    .four .n { font-size: 2.25rem; }
+    .four th, .four span.who { font-size: 0.875rem; }
+    .t { font-size: 0.875rem; }
+    .t th, .t td { padding-right: 10px; }
+    .t .big { font-size: 1.625rem; }
+    .layers tbody th { font-size: 1rem; }
+    .layers th:first-child { width: 45%; }
+    .layers th:nth-child(2) { width: 24%; }
+  }
+  /* Small phones: the repo link is in the footer, and the date takes its own line. */
+  @media (max-width: 24em) {
+    .bar .quiet, .by i { display: none; }
+    .by p span { display: block; }
+    .den .ears { width: 96px; }
+  }
+  @media (forced-colors: active) {
+    .dots, .plot svg, .spot, .bars i, .on::before { forced-color-adjust: none; }
+  }
+</style>
+</head>
+<body>
+<a class="btn skip" id="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="https://catphishai.com/" aria-label="CatPhish home"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><g stroke="#FF8B2B" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4"/><path d="M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4"/><path d="M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4"/><path d="M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4"/><path d="M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4"/><path d="M26.6 42.2 Q32 40.8 37.4 42.2"/><path d="M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4"/></g></svg>CatPhish</a>
+  <a class="quiet wide" href="https://github.com/sahme24/catphish/blob/main/docs/benchmark.md">Full report</a>
+  <a class="quiet" href="https://github.com/sahme24/catphish">GitHub</a>
+  <a class="btn" href="https://catphishai.com/scan">Check a message</a>
+</header>
+<main class="trust" id="main">
+
+  <div class="pair open">
+    <div>
+      <h1>How we learned to trust CatPhish&nbsp;AI</h1>
+      <p class="sub">We tested it on thousands of real messages, to see what it catches, what it misses and when not to lean on it.</p>
+      <div class="by">
+        <span class="face"><img src="/static/art/salman-ahmed.jpg" alt="Salman Ahmed" width="48" height="48"></span>
+        <p><b>Salman Ahmed</b><span>Creator of CatPhish AI</span><i> · </i><span>December 2026</span></p>
+      </div>
+    </div>
+    <figure class="den" id="picture">
+      <figcaption>Each dot is a real phishing email<span>494 we had never read, 22 December 2026</span></figcaption>
+      <div class="body">
+        <svg class="ears" viewBox="0 0 200 112" aria-hidden="true"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g fill="#0A0A0A"><ellipse cx="65" cy="90" rx="6.5" ry="9"/><ellipse cx="129" cy="90" rx="6.5" ry="9"/></g></svg>
+        <svg class="dots" viewBox="0 0 260 190" role="img" aria-label="494 dots: 345 caught by the checks, 135 more caught by the AI review, 14 missed">
+          <path stroke="#8C8C8C" d="M5 5h251M5 15h251M5 25h251M5 35h251M5 45h251M5 55h251M5 65h251M5 75h251M5 85h251M5 95h251M5 105h251M5 115h251M5 125h251M5 135h61"/>
+          <path stroke="#FF8B2B" d="M75 135h181M5 145h251M5 155h251M5 165h251M5 175h251M5 185h111"/>
+          <path stroke="#F6F6F6" d="M125 185h131"/><path class="hole" stroke="#0A0A0A" d="M125 185h131"/>
+        </svg>
+        <dl class="tally">
+          <div><span class="spot"></span><dt>345</dt><dd>caught by the checks</dd></div>
+          <div><span class="spot ai"></span><dt>135</dt><dd>more caught by the AI review</dd></div>
+          <div><span class="spot none"></span><dt>14</dt><dd>missed</dd></div>
+        </dl>
+      </div>
+    </figure>
+  </div>
+
+  <section id="nutshell">
+    <div class="pair">
+      <h2>In a nutshell</h2>
+      <div>
+        <p>With its AI review, CatPhish caught <b>97.2%</b> of those phishing emails (480 of 494). Its checks alone caught 69.8%. Out of 371 ordinary emails, it wrongly warned about 2.</p>
+        <p>Texts are harder. It caught 80.3% of real smishing texts, the scams that come as a text (294 of 366). But it also warned about <b>39.0%</b> of genuine texts that looked suspicious (41 of 105). That is our weak spot.</p>
+        <p class="dim">97.2% is a score on this test, not a promise about the next scam you get. The emails are public, so the AI may have learned from them.</p>
+      </div>
+    </div>
+    <div class="figs">
+      <figure id="figure-1">
+        <ul class="key"><li><span class="spot"></span>Checks alone</li><li><span class="spot ai"></span>With the AI review</li></ul>
+        <div class="plot">
+          <p class="axis up">Scams caught</p>
+          <svg role="img" aria-label="Scams caught against ordinary messages wrongly flagged. The numbers are in the table below.">
+            <g class="grid"><line x2="100%" y1="0" y2="0"/><line x2="100%" y1="25%" y2="25%"/><line x2="100%" y1="50%" y2="50%"/><line x2="100%" y1="75%" y2="75%"/></g>
+            <line class="base" x2="100%" y1="100%" y2="100%"/>
+            <g text-anchor="end"><text class="tick" x="-8" y="0" dy="4">100%</text><text class="tick" x="-8" y="25%" dy="4">75%</text><text class="tick" x="-8" y="50%" dy="4">50%</text><text class="tick" x="-8" y="75%" dy="4">25%</text><text class="tick" x="-8" y="100%" dy="4">0%</text></g>
+            <g text-anchor="middle"><text class="tick" x="0" y="100%" dy="20">0%</text><text class="tick" x="20%" y="100%" dy="20">10%</text><text class="tick" x="40%" y="100%" dy="20">20%</text><text class="tick" x="60%" y="100%" dy="20">30%</text><text class="tick" x="80%" y="100%" dy="20">40%</text><text class="tick" x="100%" y="100%" dy="20" text-anchor="end">50%</text></g>
+            <line class="way" x1="2.6%" y1="30.2%" x2="1%" y2="2.8%"/>
+            <line class="way" x1="21%" y1="65%" x2="78%" y2="19.7%"/>
+            <g class="range"><line x1="2.6%" x2="2.6%" y1="26.3%" y2="34.3%"/><line x1="1.2%" x2="6.2%" y1="30.2%" y2="30.2%"/><line x1="4%" x2="4%" y1="45.1%" y2="49.4%"/><line x1="2.2%" x2="7.2%" y1="47.2%" y2="47.2%"/><line x1="21%" x2="21%" y1="60%" y2="69.7%"/><line x1="12%" x2="35.6%" y1="65%" y2="65%"/></g>
+            <g class="range ai"><line x1="1%" x2="1%" y1="1.7%" y2="4.7%"/><line x1="0.2%" x2="3.8%" y1="2.8%" y2="2.8%"/><line x1="78%" x2="78%" y1="15.9%" y2="24.1%"/><line x1="60.6%" x2="97.2%" y1="19.7%" y2="19.7%"/></g>
+            <circle cx="2.6%" cy="30.2%" r="7"/><circle cx="4%" cy="47.2%" r="7"/><circle cx="21%" cy="65%" r="7"/>
+            <circle class="ai" cx="1%" cy="2.8%" r="8"/><circle class="ai" cx="78%" cy="19.7%" r="8"/>
+            <text x="3.8%" y="2.8%" dx="10" dy="14">Emails 97.2%</text>
+            <text x="6.2%" y="30.2%" dx="8" dy="5">Emails 69.8%</text>
+            <text y="47.2%"><tspan x="7.2%" dx="8" dy="-4">Reported</tspan><tspan x="7.2%" dx="8" dy="17">texts 52.8%</tspan></text>
+            <text x="21%" y="65%" dx="12" dy="24">Real smishing texts 35.0%</text>
+            <text y="19.7%" text-anchor="middle"><tspan x="78%" dy="-34">Real smishing</tspan><tspan x="78%" dy="17">texts 80.3%</tspan></text>
+          </svg>
+          <p class="axis over">Ordinary messages wrongly flagged</p>
+        </div>
+        <figcaption class="cap"><b>Figure 1.</b> Up and to the left is better. The AI review lifts emails straight up. On real smishing texts it catches far more, and flags far more genuine look-alikes too. Thin lines are the 95% ranges.</figcaption>
+        <details class="numbers"><summary>Numbers for Figure 1</summary>
+          <table class="t">
+            <thead><tr><th scope="col">Messages</th><th scope="col">Scams caught</th><th scope="col">Wrongly flagged</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Emails, checks<small>22 December</small></th><td>69.8%<small>345 of 494; 65.7% to 73.7%</small></td><td>1.3%<small>5 of 371; 0.6% to 3.1%</small></td></tr>
+              <tr><th scope="row">Emails, AI review<small>22 December</small></th><td>97.2%<small>480 of 494; 95.3% to 98.3%</small></td><td>0.5%<small>2 of 371; 0.1% to 1.9%</small></td></tr>
+              <tr><th scope="row">Reported texts, checks<small>23 December</small></th><td>52.8%<small>1,101 of 2,087; 50.6% to 54.9%</small></td><td>2.0%<small>10 of 500 texts written for this test; 1.1% to 3.6%</small></td></tr>
+              <tr><th scope="row">Real smishing texts, checks<small>23 December</small></th><td>35.0%<small>128 of 366; 30.3% to 40.0%</small></td><td>10.5%<small>11 of 105 genuine look-alikes; 6.0% to 17.8%</small></td></tr>
+              <tr><th scope="row">Real smishing texts, AI review<small>23 December</small></th><td>80.3%<small>294 of 366; 75.9% to 84.1%</small></td><td>39.0%<small>41 of 105 genuine look-alikes; 30.3% to 48.6%</small></td></tr>
+            </tbody>
+          </table>
+        </details>
+      </figure>
+
+      <figure id="figure-2">
+        <ul class="key"><li><span class="spot"></span>Checks alone</li><li><span class="spot ai"></span>With the AI review</li></ul>
+        <div class="plot">
+          <p class="axis up">Phishing emails caught</p>
+          <svg role="img" aria-label="Phishing emails caught against the cost of the AI review for each email. The numbers are in the table below.">
+            <g class="grid"><line x2="100%" y1="0" y2="0"/><line x2="100%" y1="25%" y2="25%"/><line x2="100%" y1="50%" y2="50%"/><line x2="100%" y1="75%" y2="75%"/></g>
+            <line class="base" x2="100%" y1="100%" y2="100%"/>
+            <g text-anchor="end"><text class="tick" x="-8" y="0" dy="4">100%</text><text class="tick" x="-8" y="25%" dy="4">75%</text><text class="tick" x="-8" y="50%" dy="4">50%</text><text class="tick" x="-8" y="75%" dy="4">25%</text><text class="tick" x="-8" y="100%" dy="4">0%</text></g>
+            <g text-anchor="middle"><text class="tick" x="0" y="100%" dy="20">0¢</text><text class="tick" x="25%" y="100%" dy="20">0.02¢</text><text class="tick" x="50%" y="100%" dy="20">0.04¢</text><text class="tick" x="75%" y="100%" dy="20">0.06¢</text><text class="tick" x="100%" y="100%" dy="20" text-anchor="end">0.08¢</text></g>
+            <line class="way" x1="0" y1="30.2%" x2="87.5%" y2="2.8%"/>
+            <line class="range" x1="0" x2="0" y1="26.3%" y2="34.3%"/>
+            <line class="range ai" x1="87.5%" x2="87.5%" y1="1.7%" y2="4.7%"/>
+            <circle cx="0" cy="30.2%" r="7"/><circle class="ai" cx="87.5%" cy="2.8%" r="8"/>
+            <text x="0" y="30.2%" dx="14" dy="20">69.8%, no AI cost</text>
+            <text x="87.5%" y="2.8%" dy="32" text-anchor="middle">97.2%</text>
+          </svg>
+          <p class="axis over">AI cost for each email, in US cents</p>
+        </div>
+        <figcaption class="cap"><b>Figure 2.</b> 27 more scams caught in every 100, for about 0.07 US cents an email. We divided the whole bill, about US$1.40, by its 2,000 reviews.</figcaption>
+        <details class="numbers"><summary>Numbers for Figure 2</summary>
+          <table class="t">
+            <thead><tr><th scope="col">Setup, 22 December</th><th scope="col">Phishing caught</th><th scope="col">AI cost per email</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Checks alone</th><td>69.8%<small>345 of 494; 65.7% to 73.7%</small></td><td>None</td></tr>
+              <tr><th scope="row">With the AI review</th><td>97.2%<small>480 of 494; 95.3% to 98.3%</small></td><td>About 0.07 US cents</td></tr>
+            </tbody>
+          </table>
+        </details>
+      </figure>
+    </div>
+  </section>
+
+  <section id="signals">
+    <div class="pair">
+      <div>
+        <h2>Why the obvious signals lie</h2>
+        <p>The easy way to judge a scam checker is to wait for complaints. But a message can end in four ways, and complaints mostly show you one of them.</p>
+        <p>If we warn you about a real email from your bank, you might tell us. If we miss a scam, you may never know, or find out once the money is gone.</p>
+        <p>A demo has the same hole: it shows scams we picked. So do examples we make up, because we only invent the tricks we already know. Only real messages with known answers fill all four boxes.</p>
+      </div>
+      <div class="boxes"><table class="four">
+        <caption class="dim" style="caption-side:bottom;text-align:left;padding:8px 8px 0;font-size:0.9375rem">865 emails with the AI review, 22 December. Dashed boxes are the ones feedback rarely shows.</caption>
+        <colgroup><col class="side"><col><col></colgroup>
+        <thead><tr><td class="corner"></td><th scope="col">We warned</th><th scope="col">We found nothing</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">It was a scam</th><td><span class="n">480</span><b>Caught</b><span class="who">Looks great in a demo</span></td><td class="unseen"><span class="n">14</span><b>Missed</b><span class="who">Nobody tells us</span></td></tr>
+          <tr><th scope="row">It was ordinary</th><td><span class="n">2</span><b>Wrongly flagged</b><span class="who">People complain</span></td><td class="unseen"><span class="n">369</span><b>Left alone</b><span class="who">Nobody notices</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="layers">
+    <div class="pair">
+      <div>
+        <h2>From the live service to a clean place to measure</h2>
+        <p>A live scan is a stack of layers. The test runs the same code with every layer on its own switch, so when a number moves, we know which layer moved it.</p>
+        <p>We kept the lookups and the link browser off. Most of the websites in old scams are gone, and we never open a link from a test message.</p>
+      </div>
+      <table class="t layers">
+        <thead><tr><th scope="col">Layer</th><th scope="col">Live site</th><th scope="col">This test</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Checks<small>Sender, links, wording, files</small></th><td><span class="on">On</span></td><td><span class="on">On, with no network</span></td></tr>
+          <tr><th scope="row">Outside lookups<small>Is this website known?</small></th><td><span class="on">On</span></td><td><span class="off">Off</span></td></tr>
+          <tr><th scope="row">Safe link browser<small>Opens the page for you</small></th><td><span class="on">On</span></td><td><span class="off">Off</span></td></tr>
+          <tr><th scope="row">AI review<small>Reads the whole case, when available</small></th><td><span class="on">On</span></td><td><span class="on">On, for a sample</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="built">
+    <div class="pair">
+      <h2>How we built the benchmark</h2>
+      <p>Step four matters most. We fix CatPhish by reading messages it got wrong, so a score on those would flatter it. The email scores we lead with come from messages we never read.</p>
+    </div>
+    <figure id="figure-3">
+      <ol class="pipe">
+        <li class="step"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="14" width="29" height="21" rx="3"/><path d="M6 17l13.5 9.500L33 17M13 8h27a3 3 0 0 1 3 3v17"/></svg><b>Collect</b>Real scams and ordinary messages, mostly public</li>
+        <li class="step"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="f" cx="17" cy="24" r="9"/><circle cx="33" cy="24" r="9" stroke-dasharray="3 4.5"/></svg><b>Drop copies</b>The same message counts once</li>
+        <li class="step"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 20v19a3 3 0 0 0 3 3h20a3 3 0 0 0 3-3V20M11 20h26M17 28h14M17 34h9"/><path d="M13 12L36 6" stroke-dasharray="3 4.5"/></svg><b>Strip old verdicts</b>Notes left by other spam filters would give the answer away</li>
+        <li class="step"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="21" width="28" height="20" rx="4"/><path d="M16 21v-6a8 8 0 0 1 16 0v6"/><circle class="f" cx="24" cy="31" r="3"/></svg><b>Lock part away</b>Half the phishing is never read. We only see its totals</li>
+        <li class="step"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M7 19a25 25 0 0 1 34 0M14 27a15 15 0 0 1 20 0M9 41L39 7"/><circle class="f" cx="24" cy="36" r="3"/></svg><b>Scan offline</b>The real checks, with no network</li>
+        <li class="step"><svg viewBox="0 0 48 48" aria-hidden="true"><g class="f"><circle cx="11" cy="11" r="4"/><circle cx="24" cy="11" r="4"/><circle cx="37" cy="24" r="4"/><circle cx="11" cy="37" r="4"/><circle cx="37" cy="37" r="4"/><circle cx="24" cy="24" r="4"/></g><g class="o"><circle cx="37" cy="11" r="4"/><circle cx="11" cy="24" r="4"/><circle cx="24" cy="37" r="4"/></g></svg><b>Add the AI review</b>On 2,000 emails picked at random, and the real smishing texts</li>
+        <li class="step last"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 41h32M16 9v20M12 9h8M12 29h8M32 17v16M28 17h8M28 33h8"/><circle class="f" cx="16" cy="19" r="4.5"/><circle class="f" cx="32" cy="25" r="4.5"/></svg><b>Count</b>All four outcomes, each with a 95% range</li>
+        <li class="again">Fix what we got wrong in the part we did read, then scan again</li>
+      </ol>
+      <figcaption class="cap"><b>Figure 3.</b> From a pile of messages to a number you can check.</figcaption>
+    </figure>
+    <div class="three">
+      <div><h3>The messages</h3><p>Eight collections of scams and ordinary messages, from trap mailboxes to one person's inbox. The ordinary ones matter as much: a checker that warns about everything catches everything.</p></div>
+      <div><h3>The labels</h3><p>Public labels aren't perfect: adverts and genuine notices sit among the reported scams. We labelled the real smishing texts and their look-alikes by hand, and left out 74 we couldn't tell.</p></div>
+      <div><h3>The test room</h3><p>Messages are only read. Nothing in them runs and no link is opened. The private inbox never went to an AI company, so it has no AI score.</p></div>
+    </div>
+  </section>
+
+  <section id="shows">
+    <div class="pair">
+      <div>
+        <h2>What the benchmark shows</h2>
+        <h3>What the AI review adds</h3>
+        <p>On the same emails it caught more scams and raised fewer false alarms. It never took a warning away from a phishing email.</p>
+        <p class="dim">One caution: the phishing is from 2022 to 2025 and the ordinary mail is from 2002. That makes them easier to tell apart than two emails from the same week.</p>
+      </div>
+      <table class="t" style="align-self:center">
+        <thead><tr><th scope="col">Setup, 22 December</th><th scope="col">Phishing caught</th><th scope="col">False alarms</th><th scope="col">AI cost per email</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Checks alone</th><td><span class="big">69.8%</span><small>345 of 494</small><small>65.7% to 73.7%</small></td><td><span class="big">1.3%</span><small>5 of 371</small><small>0.6% to 3.1%</small></td><td>None</td></tr>
+          <tr><th scope="row">With the AI review</th><td><span class="big">97.2%</span><small>480 of 494</small><small>95.3% to 98.3%</small></td><td><span class="big">0.5%</span><small>2 of 371</small><small>0.1% to 1.9%</small></td><td>About 0.07 US cents</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pair">
+      <div>
+        <h3>What each layer adds</h3>
+        <p>We switched off one part at a time and scanned again. The sign-in, link and wording checks caught scams nothing else did, and caused most of the false alarms. Attachments, hidden text and SpamAssassin caused very few.</p>
+        <p class="dim">Measured on 20 December on an older version and not repeated since. Read it for which parts matter, not for how good CatPhish is today.</p>
+      </div>
+      <table class="t bars">
+        <thead><tr><th scope="col">Part</th><th scope="col">Scams only it caught, of 1,436</th><th scope="col">False alarms it added, of 4,069</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Sign-in checks</th><td><div><i style="--n:281"></i>281</div></td><td class="bad"><div><i style="--n:284"></i>284</div></td></tr>
+          <tr><th scope="row">Scam stories</th><td><div><i style="--n:123"></i>123</div></td><td class="bad"><div><i style="--n:39"></i>39</div></td></tr>
+          <tr><th scope="row">Link checks</th><td><div><i style="--n:92"></i>92</div></td><td class="bad"><div><i style="--n:138"></i>138</div></td></tr>
+          <tr><th scope="row">SpamAssassin</th><td><div><i style="--n:91"></i>91</div></td><td class="bad"><div><i style="--n:7"></i>7</div></td></tr>
+          <tr><th scope="row">Attachments</th><td><div><i style="--n:55"></i>55</div></td><td class="bad"><div><i style="--n:3"></i>3</div></td></tr>
+          <tr><th scope="row">Hidden text</th><td><div><i style="--n:41"></i>41</div></td><td class="bad"><div>0</div></td></tr>
+          <tr><th scope="row">Wording</th><td><div><i style="--n:23"></i>23</div></td><td class="bad"><div><i style="--n:111"></i>111</div></td></tr>
+          <tr class="rest"><th scope="row">Six other parts</th><td>0 to 10 each</td><td>0 to 6 each</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pair">
+      <div>
+        <h3>Old and new scams</h3>
+        <p>The newest phishing is the hardest. The checks caught the smallest share from 2025.</p>
+        <p class="dim">These bars include emails we read while fixing CatPhish, so they flatter it a little.</p>
+      </div>
+      <figure id="figure-4">
+        <div class="plot" style="padding:0 0 28px 48px">
+          <svg style="height:208px" role="img" aria-label="Phishing emails caught by the checks alone, by year. 2022: 71.4%, 157 of 220. 2023: 81.5%, 318 of 390. 2024: 69.4%, 263 of 379. 2025: 63.1%, 282 of 447.">
+            <g class="grid"><line x1="25%" x2="25%" y1="0" y2="100%"/><line x1="50%" x2="50%" y1="0" y2="100%"/><line x1="75%" x2="75%" y1="0" y2="100%"/><line x1="100%" x2="100%" y1="0" y2="100%"/></g>
+            <g id="years">
+              <rect y="14" width="71.4%" height="24" rx="4" fill="var(--checks)"/><rect y="66" width="81.5%" height="24" rx="4" fill="var(--checks)"/><rect y="118" width="69.4%" height="24" rx="4" fill="var(--checks)"/><rect y="170" width="63.1%" height="24" rx="4" fill="var(--ink)"/>
+              <g fill="var(--checks)"><rect y="14" width="8" height="24"/><rect y="66" width="8" height="24"/><rect y="118" width="8" height="24"/></g><rect y="170" width="8" height="24" fill="var(--ink)"/>
+            </g>
+            <line class="base" y1="0" y2="100%"/>
+            <g text-anchor="end"><text x="-10" y="31">2022</text><text x="-10" y="83">2023</text><text x="-10" y="135">2024</text><text x="-10" y="187">2025</text></g>
+            <g style="--in:#0A0A0A"><text class="in" x="12" y="31">71.4%<tspan dx="8" style="font-weight:400">157 of 220</tspan></text><text class="in" x="12" y="83">81.5%<tspan dx="8" style="font-weight:400">318 of 390</tspan></text><text class="in" x="12" y="135">69.4%<tspan dx="8" style="font-weight:400">263 of 379</tspan></text><text class="in last" x="12" y="187">63.1%<tspan dx="8" style="font-weight:400">282 of 447</tspan></text></g>
+            <g class="past"><line x1="71.4%" x2="76.9%" y1="26" y2="26"/><line x1="81.5%" x2="85.1%" y1="78" y2="78"/><line x1="69.4%" x2="73.8%" y1="130" y2="130"/><line x1="63.1%" x2="67.4%" y1="182" y2="182"/></g><g class="whisk"><line x1="65.1%" x2="71.4%" y1="26" y2="26"/><line x1="77.4%" x2="81.5%" y1="78" y2="78"/><line x1="64.6%" x2="69.4%" y1="130" y2="130"/><line x1="58.5%" x2="63.1%" y1="182" y2="182"/></g>
+            <g text-anchor="middle"><text class="tick" x="0" y="100%" dy="20">0%</text><text class="tick" x="50%" y="100%" dy="20">50%</text><text class="tick" x="100%" y="100%" dy="20" text-anchor="end">100%</text></g>
+          </svg>
+        </div>
+        <figcaption class="cap"><b>Figure 4.</b> Phishing emails caught by the checks alone, by the year they were sent. 23 December 2026. Thin lines are the 95% ranges.</figcaption>
+      </figure>
+    </div>
+
+    <div class="pair">
+      <div>
+        <h3>Emails and texts</h3>
+        <p>The real smishing texts are the closest we have to how people use CatPhish: somebody got a text and wasn't sure about it. Most of the scams we missed there were friendly hellos from strangers. A real friend with a new number sends the same words.</p>
+        <p>The genuine texts are where we do worst. Of the 41 we wrongly flagged, 12 came from debt collectors and 10 from banks. These texts were picked because they looked odd, so this isn't the rate for everyday texts.</p>
+        <p class="dim">In one person's inbox, the checks wrongly flagged 1.0% of ordinary emails (81 of 8,299; 95% range 0.8% to 1.2%). We used that inbox to fix false alarms, so expect more in yours.</p>
+      </div>
+      <figure class="odd">
+        <svg class="dots" viewBox="0 0 210 50" role="img" aria-label="105 dots: 41 genuine texts wrongly flagged, 64 left alone">
+          <path stroke="var(--ai)" d="M5 5h201M5 15h191"/>
+          <path stroke="var(--edge)" d="M205 15h1M5 25h201M5 35h201M5 45h201"/><path class="hole" stroke="var(--bg)" d="M205 15h1M5 25h201M5 35h201M5 45h201"/>
+        </svg>
+        <ul class="key"><li><span class="spot ai"></span>41 wrongly flagged</li><li><span class="spot none" style="border-color:var(--edge)"></span>64 left alone</li></ul>
+        <figcaption class="cap">Each dot is a genuine text that looked like it could be a scam, September to December 2025. 39.0% flagged with the AI review (95% range 30.3% to 48.6%), 23 December 2026.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="lessons">
+    <h2>Lessons</h2>
+    <div class="lessons">
+      <p><b>Count what you missed.</b>Catches are easy to show off. The 14 empty dots at the top of this page are the ones that could cost somebody money.</p>
+      <p><b>Don't mark your own homework.</b>We fixed most of the false alarms in a set of ordinary texts we had read. On 500 we hadn't, 9 were flagged before the fixes and 10 after.</p>
+      <p><b>One number hides the problem.</b>97.2% on emails says nothing about a real text from a debt collector. Every score needs its messages, its count and its range beside it.</p>
+      <p><b>"Nothing found" never means safe.</b>Without the AI review, the checks miss about 3 in 10 phishing emails and almost half of the reported scam texts. If money or a password is involved, call the company on a number you already have.</p>
+    </div>
+  </section>
+
+  <section id="next">
+    <div class="pair">
+      <h2>What's next</h2>
+      <div>
+        <p>These are the gaps in the test itself:</p>
+        <ul class="plain">
+          <li>Ordinary email from this decade, from more than one inbox.</li>
+          <li>More real texts, from more places. Most of the ones we have are American.</li>
+          <li>The layer-by-layer test, repeated on today's version.</li>
+          <li>Labels checked by somebody other than us.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="appendix">
+    <div class="pair">
+      <div>
+        <h2>Appendix</h2>
+        <p class="dim">The detail behind the numbers. The <a href="https://github.com/sahme24/catphish/blob/main/docs/benchmark.md" target="_blank" rel="noopener">full report</a> has every table and how to run it yourself.</p>
+      </div>
+      <div class="fold">
+        <details><summary>Collections and licences</summary><div class="in">
+          <table class="t">
+            <thead><tr><th scope="col">Collection</th><th scope="col">Messages</th><th scope="col">Licence</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><a href="https://monkey.org/~jose/phishing/" target="_blank" rel="noopener">Nazario phishing corpus</a><small>Phishing sent to one mailbox, 2022 to 2025</small></th><td>1,436</td><td>CC BY 4.0, Jose Nazario</td></tr>
+              <tr><th scope="row"><a href="https://github.com/rf-peixoto/phishing_pot" target="_blank" rel="noopener">phishing_pot</a><small>Junk and scams sent to trap mailboxes, 2023 to 2026</small></th><td>1,191</td><td>CC BY-NC 4.0, Rodrigo Peixoto</td></tr>
+              <tr><th scope="row"><a href="https://spamassassin.apache.org/old/publiccorpus/" target="_blank" rel="noopener">SpamAssassin public corpus</a><small>Ordinary email from 2002</small></th><td>4,069</td><td>No formal licence, offered for testing filters</td></tr>
+              <tr><th scope="row">One person's inbox<small>Ordinary email, 2022 to 2026</small></th><td>8,299</td><td>Private, never shared</td></tr>
+              <tr><th scope="row"><a href="https://github.com/reportsmishing/Smishing-Dataset-IMC25" target="_blank" rel="noopener">IMC 2025 smishing dataset</a><small>Scam texts people reported</small></th><td>6,354</td><td>CC BY 4.0</td></tr>
+              <tr><th scope="row"><a href="https://archive.ics.uci.edu/dataset/228/sms+spam+collection" target="_blank" rel="noopener">UCI SMS Spam Collection</a><small>Texts from around 2010 to 2012</small></th><td>628 spam, 4,467 ordinary</td><td>CC BY 4.0, Almeida and Gomez Hidalgo</td></tr>
+              <tr><th scope="row">Real smishing texts and look-alikes<small>September to December 2025, labelled by us</small></th><td>366 scams, 105 genuine</td><td>Other people's messages, not republished</td></tr>
+              <tr><th scope="row">Written ordinary texts<small>Invented by an AI that wasn't shown our rules</small></th><td>500 not read, 461 read</td><td>Ours</td></tr>
+            </tbody>
+          </table>
+        </div></details>
+        <details><summary>How we counted</summary><div class="in"><ul>
+          <li>Caught or flagged means CatPhish said "Be careful" or "Likely scam".</li>
+          <li>Each range is a 95% Wilson interval: where the true rate most likely falls.</li>
+          <li>Exact copies were counted once in each collection. That took out 598.</li>
+          <li>The main run was on 23 December 2026. The AI review on emails ran on 22 December, and the layer-by-layer test on 20 December.</li>
+          <li>The two halves of Figure 1's email and reported-text points come from different collections: one of scams, one of ordinary messages.</li>
+          <li>The mailbox owner's name and address were replaced before the AI saw the phishing emails, because they would give the answer away.</li>
+          <li>Reported texts come with their links and numbers blanked out, so we put the same made-up ones in each.</li>
+        </ul></div></details>
+        <details><summary>What was used while tuning</summary><div class="in"><ul>
+          <li>We read 710 of the 1,436 Nazario emails while improving CatPhish, and 5 in the other half before we split them.</li>
+          <li>We read 4,267 of the 6,354 reported scam texts. The 52.8% is from the 2,087 we didn't.</li>
+          <li>2,557 of the 4,069 ordinary emails from 2002 were used to check for false alarms. The 371 here were not.</li>
+          <li>The private inbox was used to find and fix false alarms, so its 1.0% is flattering.</li>
+          <li>One genuine text from the smishing look-alikes led to a fix the same day. The rest of that set was not used for tuning.</li>
+          <li>We looked at the totals for the unread messages more than once, so they are a fair guide and not a perfect one.</li>
+        </ul></div></details>
+        <details><summary>Limits</summary><div class="in"><ul>
+          <li>The public ordinary email is from 2002 and says little about today's mail. None of the 4,467 public ordinary texts was flagged, but they are mostly friends chatting around 2011.</li>
+          <li>The AI may have learned from the public collections, and may have seen some of the real smishing texts before. We can't check that.</li>
+          <li>All the Nazario phishing went to one person's address, so it leans to the scams aimed at that kind of address.</li>
+          <li>Scams that are only a letter, with no link or attachment, are rare here.</li>
+          <li>The real smishing texts are few, mostly American, and labelled by us.</li>
+          <li>Outside lookups and the safe link browser are not part of any number here. One lookup, the age of a website, was tried on 200 messages on 20 December and changed no result.</li>
+        </ul></div></details>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="end">
+  <a href="https://catphishai.com/">About CatPhish</a>
+  <a href="https://catphishai.com/scan">Check a message</a>
+  <a href="https://catphishai.com/architecture">How scans work</a>
+  <a href="https://catphishai.com/guides">Scam guides</a>
+  <a href="https://catphishai.com/privacy">Privacy</a>
+  <a href="https://catphishai.com/terms">Terms</a>
+  <a href="https://github.com/sahme24/catphish">Code on GitHub</a>
+</footer>
+</body>
+</html>
