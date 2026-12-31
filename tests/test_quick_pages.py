@@ -17,7 +17,7 @@ from test_site_pages_browser import _signed_in_context, site, until  # noqa: F40
 from threadline import pages
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
-PAGES = ["/", "/scan", "/faq", "/privacy", "/terms", "/history", "/dashboard", "/architecture", "/iphone", "/stats",
+PAGES = ["/", "/scan", "/faq", "/privacy", "/terms", "/history", "/dashboard", "/architecture", "/research", "/iphone", "/stats",
          "/guides", "/guides/407-etr-text-scam"]
 SIGNIN = ["/login", "/auth/email/verify", "/auth/extension/done", "/auth/extension/connect"]
 KEPT = "public, max-age=31536000, immutable"

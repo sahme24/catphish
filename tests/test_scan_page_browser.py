@@ -568,7 +568,7 @@ def test_every_label_on_the_architecture_page_is_easy_to_read(site, scheme):
     page.close()
 
 
-@pytest.mark.parametrize("path", ["/", "/faq", "/scan", "/history", "/dashboard", "/architecture", "/static/404.html"])
+@pytest.mark.parametrize("path", ["/", "/faq", "/scan", "/history", "/dashboard", "/architecture", "/research", "/static/404.html"])
 def test_pages_ask_only_this_site(site, path):
     browser, base = site
     user = db.upsert_google_user("fonts@example.com", "Tester", "fonts")

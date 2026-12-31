@@ -3826,6 +3826,11 @@ def page_architecture() -> Response:
     return _page("architecture.html")
 
 
+@app.get("/research")
+def page_research() -> Response:
+    return _page("research.html")
+
+
 @app.get("/iphone")
 def page_iphone() -> Response:
     return _page("iphone.html", whole=True)

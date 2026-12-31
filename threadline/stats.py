@@ -27,7 +27,7 @@ from . import db, outcome
 # The pages a person can land on. Everything else (/static, /api, /healthz)
 # is a resource or a call, not a page view.
 PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms", "/stats",
-         "/iphone", "/architecture", "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
+         "/iphone", "/architecture", "/research", "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
          "/guides/interac-e-transfer-scam", "/guides/unpaid-toll-text-scam",
          "/guides/parcel-delivery-text-scam", "/guides/tax-refund-text-scam",
          "/guides/canada-post-text-scam")
