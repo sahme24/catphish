@@ -24,10 +24,11 @@ EAR = "M11.6 11.4 Q14.4 11.4"                   # how the drawing starts
 ORANGE_TILE, CLEAR = "orange tile", "clear"
 
 SIGNED_IN = {"/history", "/dashboard", "/stats"}
-SITE = ["/", "/scan", "/faq", "/iphone", "/privacy", "/terms", "/login", *sorted(SIGNED_IN), "/guides",
+SITE = ["/", "/scan", "/faq", "/research", "/iphone", "/privacy", "/terms", "/login", *sorted(SIGNED_IN), "/guides",
         "/guides/unpaid-toll-text-scam", "/no-such-page"]
 # Every file that draws the cat, and so is measured below. A new one belongs here and in a test.
-DRAWN_IN = {"static/404.html", "static/faq.html", "static/index.html", "static/iphone.html", "static/shared.js",
+DRAWN_IN = {"static/404.html", "static/faq.html", "static/index.html", "static/iphone.html", "static/research.html",
+            "static/shared.js",
             "static/favicon.svg", "static/warn.js", "outlook-addin/pane.html", "extension/popup/popup.html",
             "extension/welcome/welcome.html", "extension/content/mail.js"}
 ICONS = {f"extension/icons/icon-{n}.png": ORANGE_TILE for n in (16, 32, 48, 128)} | {
