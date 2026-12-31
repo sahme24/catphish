@@ -17,7 +17,7 @@ from .clickfix import message_finding
 from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
 from .email_picture import (
-    asked_sites, calls_the_company, email_findings, fetch_it_yourself, name_on_top, only_sends_a_card, without_app, without_buttons, words_of_email,
+    _WRITE_TO, asked_sites, calls_the_company, email_findings, fetch_it_yourself, name_on_top, only_sends_a_card, without_app, without_buttons, words_of_email,
 )
 from .email_tricks import WANTS_DETAILS, about_scams, email_tricks, nobody_greeted, without_promises, without_tales
 from .excerpt import excerpt, start_and_end
@@ -115,6 +115,51 @@ _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
 _YOUR_ACCOUNT_RE = re.compile(r"\byour (?:\w{1,20} ){0,2}account (?:is|was|has|will)\b|\bonline banking\b|"
                               r"\bdear (?:\w{1,20} ){0,3}customer\b", re.I)
+
+
+_GREETING = re.compile(r"(?:hi|hello|dear|good (?:morning|afternoon|evening))\b", re.I)
+_BYE = r"(?:(?:best|kind|warm) regards|regards|best(?: wishes)?|sincerely|yours truly|many thanks|thanks|thank you)"
+_SIGN_OFF = re.compile(rf"{_BYE}[,!.]?", re.I)
+_SIGNED = re.compile(rf"{_BYE}, ?[\w'\u2019.-]{{1,20}}(?: [\w'\u2019.-]{{1,20}}){{0,3}}", re.I)
+
+
+# A pasted note about one's own pay details is often honest. The scam wants it done before the next pay.
+_NEXT_PAY = re.compile(r"\b(?:next|this|upcoming|coming) pay(?:roll|check|cheque|day)?\b", re.I)
+
+
+# "Your mailbox is full" and "your payment failed" are true at times. The scam needs you to do something with the message
+# itself. A real notice can send you to a known company's own site, or to the app or settings you already have.
+_NOTICES = ("Says something is wrong with your mailbox", WANTS_DETAILS)
+_OWN_PLACE = re.compile(r"\b(?:in|from|through|using|open|to) (?:the |your |our )?(?:[\w'\u2019+&-]{1,20} ){0,3}(?:app|settings|control panel)\b", re.I)
+_WITH_THIS = re.compile(r"\b(?:click\w*|tap|press|buttons?|below|here|attach\w*|enclosed|scan|qr|reply|respond|write back|(?:this|the|following|secure) (?:[\w-]{1,20} )?(?:link|page|form|portal)|"
+                        r"install\w*|download\w*|telegram|whats ?app|pass ?words?|passcodes?|codes?|pin)\b|"
+                        # An address written so that it is no link: "larkfield-pay . com", "larkfield-pay[.]com".
+                        r"\w \. ?[a-z]{2}|[\[(]\.[\])]", re.I)
+
+
+def _fixed_elsewhere(words: str, hosts: list[str], links: list[str]) -> bool:
+    """Whether a notice leaves nothing to press, open, call or answer in the message, and says where else to go."""
+    if _WITH_THIS.search(words) or _WRITE_TO.search(words) or a_strange_number(in_digits(words[:20_000])):
+        return False
+    if links:
+        return all(map(vouched_for, hosts))
+    return bool(_OWN_PLACE.search(words))
+
+
+def _pasted_letter(message: str, sender: str) -> bool:
+    """A page of words, or the goodbye and name under a letter. Keep short texts as texts."""
+    if sender.strip() and (not _EMAIL_SENDER_RE.fullmatch(sender.strip()) or _is_a_text_gateway(sender)):
+        return False
+    if len(message.split()) >= _A_PAGE:
+        return True
+    lines = [line.strip() for line in message.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    full = [line for line in lines if line]
+    if _GREETING.match(message.lstrip()) and len(full) >= 3 and _SIGNED.fullmatch(full[-1]):
+        return True
+    # The name, and perhaps a title and a company, stand below the goodbye, which has an empty line above it.
+    return any(_SIGN_OFF.fullmatch(line) and at and not lines[at - 1] and any(lines[at + 1:]) for at, line in enumerate(lines) if at >= len(lines) - 5)
 
 
 def _from_an_address() -> Finding:
@@ -410,6 +455,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
     hosts = [_host(u) for u in urls]
+    linked = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
     # A text starts with who it is from. An email has that above its words, and at the end.
     named = own_sites(shown.name or name_on_top(text) if letter else "", words, message, hosts) if long else ()
     # In an email the link that counts is the one it wants you to use, and not the others at the end.
@@ -459,11 +505,22 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
             mail = email_findings(message, sure=False)
         else:
             mail = [f for f in (email_tricks(words, by_email=False),) if f]
+            if not from_picture and _pasted_letter(message, sender):
+                # Keep any stronger text warning. A paste has no verified mail headers.
+                extra = [] if about_scams(everything, without_tales(everything)) else email_findings(message, sure=False)
+                extra = [f for f in extra if f.title != "Asks to change where a salary goes" or _NEXT_PAY.search(message)]
+                extra = [f for f in extra if f.title not in _NOTICES or not _fixed_elsewhere(words, hosts, links)]
+                if extra and (not mail or extra[0].weight > mail[0].weight):
+                    kept = mail if mail and mail[0].weight >= sum(f.weight for f in told) else told
+                    # Its title can switch the job check off, so count both ways and never end up with less.
+                    before, after = (sum(f.weight for f in some + text_job_findings(as_sent, linked, findings + some)) for some in (kept, extra))
+                    if after >= before:
+                        mail = extra
         # One story, one warning: the one that says most.
         if mail and mail[0].weight >= sum(f.weight for f in told):
             told = mail
     findings += told
-    findings += text_job_findings(as_sent, [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls], findings)
+    findings += text_job_findings(as_sent, linked, findings)
     if letter and not explains and not any(f.title == WANTS_DETAILS for f in told):
         findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings), calls_the_company(words), not told),) if f]
     if shown and shown.address:
