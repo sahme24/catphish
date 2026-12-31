@@ -117,32 +117,6 @@ _YOUR_ACCOUNT_RE = re.compile(r"\byour (?:\w{1,20} ){0,2}account (?:is|was|has|w
                               r"\bdear (?:\w{1,20} ){0,3}customer\b", re.I)
 
 
-_GREETING = re.compile(r"(?:hi|hello|dear|good (?:morning|afternoon|evening))\b", re.I)
-_BYE = r"(?:(?:best|kind|warm) regards|regards|best(?: wishes)?|sincerely|yours truly|many thanks|thanks|thank you)"
-_SIGN_OFF = re.compile(rf"{_BYE}[,!.]?", re.I)
-_SIGNED = re.compile(rf"{_BYE}, ?[\w'\u2019.-]{{1,20}}(?: [\w'\u2019.-]{{1,20}}){{0,3}}", re.I)
-
-
-# A pasted note about one's own pay details is often honest. The scam wants it done before the next pay.
-_NEXT_PAY = re.compile(r"\b(?:next|this|upcoming|coming) pay(?:roll|check|cheque|day)?\b", re.I)
-
-
-def _pasted_letter(message: str, sender: str) -> bool:
-    """A page of words, or the goodbye and name under a letter. Keep short texts as texts."""
-    if sender.strip() and (not _EMAIL_SENDER_RE.fullmatch(sender.strip()) or _is_a_text_gateway(sender)):
-        return False
-    if len(message.split()) >= _A_PAGE:
-        return True
-    lines = [line.strip() for line in message.splitlines()]
-    while lines and not lines[-1]:
-        lines.pop()
-    full = [line for line in lines if line]
-    if _GREETING.match(message.lstrip()) and len(full) >= 3 and _SIGNED.fullmatch(full[-1]):
-        return True
-    # The name, and perhaps a title and a company, stand below the goodbye, which has an empty line above it.
-    return any(_SIGN_OFF.fullmatch(line) and at and not lines[at - 1] and any(lines[at + 1:]) for at, line in enumerate(lines) if at >= len(lines) - 5)
-
-
 def _from_an_address() -> Finding:
     return Finding(INFO, "Sent from an email address",
                    "Every email is, so that alone says nothing. If you got this as a text message, be careful: "
@@ -485,12 +459,6 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
             mail = email_findings(message, sure=False)
         else:
             mail = [f for f in (email_tricks(words, by_email=False),) if f]
-            if not from_picture and _pasted_letter(message, sender):
-                # Keep any stronger text warning. A paste has no verified mail headers.
-                extra = [] if about_scams(everything, without_tales(everything)) else email_findings(message, sure=False)
-                extra = [f for f in extra if f.title != "Asks to change where a salary goes" or _NEXT_PAY.search(message)]
-                if extra and (not mail or extra[0].weight > mail[0].weight):
-                    mail = extra
         # One story, one warning: the one that says most.
         if mail and mail[0].weight >= sum(f.weight for f in told):
             told = mail
