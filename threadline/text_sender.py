@@ -113,9 +113,15 @@ def _kind(line: str) -> str:
     return "icons" if _ICONS.fullmatch(line) else ""
 
 
+# Without a sender, accept only a clock, optional signal and battery, then the app label.
+# The general status parser also allows loose letters and numbers beside the clock.
+_PHONE_CLOCK = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]\d(?: (?:(?:all|oil|ll|lll) )?(?:[345]G|LTE|Wi-?Fi)\+?)?(?: \d{1,3}%)?", re.I)
+
+
 def split_picture(text: str) -> tuple[str, str]:
     """(the sender at the top of a screenshot's text, the message under the
-    header), or ("", the whole text) when there is none or it isn't clear.
+    header). An empty sender with a shortened message means the clock and
+    messaging label were visible alone. Keep the whole text when in doubt.
 
     What is cut off holds nothing but lines a phone writes itself: whoever
     wrote the message must not be able to hide a part of it."""
@@ -153,6 +159,9 @@ def split_picture(text: str) -> tuple[str, str]:
         header = header or kind in ("label", "button") or kind == "status" and not _CLOCK.fullmatch(line) or \
             bool(_HAS_ARROW.match(line))
         at += 1
+    if not sender and len(lines) >= 3 and _PHONE_CLOCK.fullmatch(lines[0][0]) and lines[1][0] in ("Messages", "Text Message", "iMessage"):
+        # Stop at the label. The next line may be a number the message asks you to call.
+        return "", text[lines[1][1]:].strip()
     if not sender or not header or at >= len(lines) and len(text) <= _TOP:
         return whole
     message = text[lines[at - 1][1]:].strip()
