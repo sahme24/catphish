@@ -123,6 +123,10 @@ _SIGN_OFF = re.compile(rf"{_BYE}[,!.]?", re.I)
 _SIGNED = re.compile(rf"{_BYE}, ?[\w'\u2019.-]{{1,20}}(?: [\w'\u2019.-]{{1,20}}){{0,3}}", re.I)
 
 
+# A pasted note about one's own pay details is often honest. The scam wants it done before the next pay.
+_NEXT_PAY = re.compile(r"\b(?:next|this|upcoming|coming) pay(?:roll|check|cheque|day)?\b", re.I)
+
+
 def _pasted_letter(message: str, sender: str) -> bool:
     """A page of words, or the goodbye and name under a letter. Keep short texts as texts."""
     if sender.strip() and (not _EMAIL_SENDER_RE.fullmatch(sender.strip()) or _is_a_text_gateway(sender)):
@@ -484,6 +488,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
             if not from_picture and _pasted_letter(message, sender):
                 # Keep any stronger text warning. A paste has no verified mail headers.
                 extra = [] if about_scams(everything, without_tales(everything)) else email_findings(message, sure=False)
+                extra = [f for f in extra if f.title != "Asks to change where a salary goes" or _NEXT_PAY.search(message)]
                 if extra and (not mail or extra[0].weight > mail[0].weight):
                     mail = extra
         # One story, one warning: the one that says most.

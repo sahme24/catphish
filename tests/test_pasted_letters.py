@@ -57,6 +57,12 @@ ORDINARY = {
                 "update them yourself in the employee portal by the 20th.\n\nThank you,\nSarah in HR"),
     "held_mail": ("Hello,\n\nYour mailbox is at 80% of its size. Deleting old attachments or emptying the bin frees up room. "
                   "Nothing will be deleted for you.\n\nSincerely,\nMail Administrator"),
+    "pay_form_in_person": ("Hi Alex,\n\nI need to update my direct deposit details. Can I stop by your office this afternoon "
+                           "to fill in the form?\n\nThanks,\nMorgan"),
+    "pay_no_change": "Hi Alex,\n\nI do not need to change my direct deposit details. Can you close the ticket?\n\nThanks,\nMorgan",
+    "pay_never_by_email": "Hi Alex,\n\nPlease never change my direct deposit by email. Can you add that note to my file?\n\nThanks,\nMorgan",
+    "pay_blank_form": ("Hi Alex,\n\nWhere can I find a blank form to update my direct deposit? I'll fill it out in person "
+                       "when I come in tomorrow.\n\nThanks,\nMorgan"),
     "voicemail": "Hello,\n\nThe office phones will be down on Saturday morning for maintenance. Voicemail will keep working.\n\nThank you,\nFacilities",
 }
 
