@@ -234,6 +234,25 @@ def test_the_guides_for_many_countries_cover_each_one(path):
     assert 'class="smudge"' in source
 
 
+class _Written(HTMLParser):
+    """The code written into a page's own script tags, not the files it loads or its data."""
+
+    def __init__(self, source: str):
+        super().__init__()
+        self.code, self._in = [], False
+        self.feed(source)
+
+    def handle_starttag(self, tag, attrs):
+        self._in = tag == "script" and not attrs
+
+    def handle_endtag(self, tag):
+        self._in = False
+
+    def handle_data(self, data):
+        if self._in:
+            self.code.append(data)
+
+
 def _text(source: str) -> str:
     return " ".join(re.sub(r"<[^>]+>", " ", source).split())
 
@@ -274,10 +293,11 @@ def test_the_everyday_guides_say_where_to_report_it_in_each_country(path):
                           "New Zealand", "Ireland"]
     assert {c for c, how in rows.items() if "<b>7726</b>" in how} == {
         "Canada", "United States", "United Kingdom", "New Zealand"}
-    assert "https://reportcyberandfraud.canada.ca/" in rows["Canada"] and "tel:+1-888-495-8501" in rows["Canada"]
-    assert "https://reportfraud.ftc.gov/" in rows["United States"]
+    links = {country: set(_Page(how).links) for country, how in rows.items()}
+    assert {"https://reportcyberandfraud.canada.ca/", "tel:+1-888-495-8501"} <= links["Canada"]
+    assert "https://reportfraud.ftc.gov/" in links["United States"]
     assert "Report Fraud" in rows["United Kingdom"] and "101 in Scotland" in rows["United Kingdom"]
-    assert "https://www.scamwatch.gov.au/report-a-scam" in rows["Australia"] and "tel:1800595160" in rows["Australia"]
+    assert {"https://www.scamwatch.gov.au/report-a-scam", "tel:1800595160"} <= links["Australia"]
     assert "105" in rows["New Zealand"] and "Garda" in rows["Ireland"]
 
 
@@ -311,7 +331,7 @@ def test_the_everyday_guides_run_only_their_own_scripts(path):
     rules = dict(part.strip().split(" ", 1) for part in answer.headers["content-security-policy"].split(";") if part.strip())
     assert "unsafe" not in rules["script-src"]
     assert rules["frame-ancestors"] == "'none'" and rules["object-src"] == "'none'"
-    written = re.findall(r"<script>(.*?)</script>", answer.text, re.S)
+    written = _Written(answer.text).code
     assert written, "the page sets up its top bar"
     for code in written:
         assert f"'sha256-{base64.b64encode(hashlib.sha256(code.encode()).digest()).decode()}'" in rules["script-src"]
