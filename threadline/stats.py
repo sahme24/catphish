@@ -30,7 +30,8 @@ PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms",
          "/iphone", "/architecture", "/research", "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
          "/guides/interac-e-transfer-scam", "/guides/unpaid-toll-text-scam",
          "/guides/parcel-delivery-text-scam", "/guides/tax-refund-text-scam",
-         "/guides/canada-post-text-scam")
+         "/guides/canada-post-text-scam", "/guides/job-offer-scam", "/guides/bank-text-scam",
+         "/guides/check-a-link", "/guides/hi-mum-text-scam")
 
 # Crawlers, uptime checks and scripts. Not exhaustive, just the bulk of it.
 _BOT_RE = re.compile(
