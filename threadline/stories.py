@@ -288,13 +288,9 @@ _CUT_OFF = _any(rf"\b{_SERVICE}\b.{{0,45}}\b{_IS}\b.{{0,30}}\b{_CUT.replace('clo
                 r"\b(?:unusual|suspicious) (?:\w+ )?activit(?:y|ies)\b.{0,60}\bverify\b",
                 r"\bplaced? on (?:a )?hold\b.{0,60}\baccount\b",
                 r"\baccount\b.{0,40}\b(?:on|has been) (?:a )?hold\b")
-# "At your next visit" is a day you come in. "Next visit an ATM" and "first verify, next visit ..." still tell you where to go.
-_NOUN_VISIT = "".join(rf"(?<!\b{w} {n} )" for w in ("your", "our", "the", "their", "a", "this", "that", "my", "his", "her", "each",
-                                                     "every", "at", "on", "in", "during", "before", "after", "until", "till", "by",
-                                                     "for", "upon", "from", "since") for n in ("next", "last"))
 _DO_IT = _any(r"\b(?:send|text|give|provide|reply with|tell us) (?:us )?(?:your|the) (?:\w+ )?(?:pin|password|passcode|code)\b",
               r"\b(?:click|tap|press)\b.{0,25}\b(?:here|link|below|her)\b",
-              _NOUN_VISIT + r"\bvisit(?:ing)?\b(?! (?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|office|store|warehouse)\b)", r"\blog ?[io]n\b",
+              r"\bvisit(?:ing)?\b(?! (?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|office|store|warehouse)\b)", r"\blog ?[io]n\b",
               r"\bsign in\b", r"\bgo to\b",
               r"\b(?:call|contact|phone|dial|ring|reach|whats ?app)\b.{0,60}(?:\d[\d ()+-]{5}|"
               r"\b(?:immediately|now|customer|officer|us|office|support)\b)",
@@ -399,7 +395,7 @@ _DIGIT_LETTER = re.compile(r"(?<=[a-z])[01345](?=[a-z])", re.I)
 
 # The text points to a link that isn't in it: people leave the link out when
 # they copy a message, or the phone cuts it off.
-_LOST_LINK = _any(r"\b(?:" + _NOUN_VISIT + r"visit|via|here|link|below|follow|website|https?|www)\b[^\w?]{0,8}$",
+_LOST_LINK = _any(r"\b(?:visit|via|here|link|below|follow|website|https?|www)\b[^\w?]{0,8}$",
                   r"\w ?(?::|-?>|=)[^\w?]{0,8}$", r"\b(?:click|tap|press)\b(?: \w+){0,2} (?:here|link|below|url)\b",
                   r"\b(?:follow|via|use|using|visit|through|with|on|open) (?:the|this|our|"
                   r"your)(?: \w+){0,2} (?:link|url)\b", r"\blinks? below\b",
@@ -949,17 +945,33 @@ _PROOF = _any(r"\b(?:verify|validate|confirm|re-?activate|kyc|restore)\b")
 # Its own desk or app, and nothing else to follow.
 _THEIR_PLACE = _any(r"\b(?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|(?<!post )office|app|registrar)\b",
                     r"\bin (?:person|store|branch)\b", r"\bbring (?:\w+ )?id\b", r"\bpick it up\b")
-# A counter you walk up to: "visit a store near you", "a customer service centre". Only
-# for a text with no link or number that names no other way to reach them and doesn't hurry
-# you: "visit a branch or call us back" wants the call.
+# A counter you walk up to: "visit a store near you", "a customer service centre", "see us
+# on your next visit". Only for a text with no link or number that names no other way to
+# reach them and doesn't hurry you: "visit a branch or call us back" wants the call.
+_DAY_VISIT = r"\b(?:on|at|during|before|by|until|after|since) (?:your|our|the|this|each|every) (?:next|last|first) visit\b"
+_DAY_VISIT_END = re.compile(_DAY_VISIT + r"\W{0,8}$", re.I)
+_DAY_VISIT_ANY = re.compile(_DAY_VISIT, re.I)
 _WALK_IN = _any(r"\b(?:an?|any|our|your|the|its|nearest) (?:\w+ ){0,3}(?:branch|desk|(?<!post )office|store|warehouse|"
-                r"cent(?:re|er)|counter|registrar)s?\b")
-# Money you hand over there isn't a counter notice: "visit a branch and wire $500", "visit a store to buy prepaid cards".
-_PAYS_THERE = _any(r"\b(?:wir(?:e|es|ed|ing)|(?:e-?)?transfer\w*|deposit\w*|withdr[ae]w\w*|remit\w*|pay|pays|paid|paying|payments?|"
-                   r"atms?|kiosks?|prepaid|gift ?cards?|vouchers?|money ?orders?|bitcoin|btc|crypto\w*|usdt|interac|zelle|venmo|"
-                   r"cash ?app|paypal|western union|moneygram)\b",
-                   r"\b(?:send\w*|buy\w*|purchas\w*|load|reload|top ?up)\b.{0,30}?\b(?:money|cash|funds?|cards?|codes?|coins?|tokens?|credits?)\b",
-                   _MONEY_SUM)
+                r"cent(?:re|er)|counter|registrar)s?\b", _DAY_VISIT)
+# What you go there for. A walk-in counts only with one of these: "get a bank draft" or
+# "pick up gold bars" names none.
+_DESK_ERRAND = _any(r"\b(?:bring|with|show) (?:\w+ ){0,2}(?:id|identification|passport|licen[cs]e)\b",
+                    r"\bverify (?:your )?(?:id|identification)\b", r"\bre-?activat\w*", r"\breplacement\b",
+                    r"\bpick (?:it|them) up\b", r"\bpick up (?:your|the) (?:new |replacement )?(?:\w+ )?card\b",
+                    r"\border (?:a|your) new (?:\w+ )?card\b",
+                    r"\bnew (?:debit|credit|bank|library|presto|compass|sim|health|transit) card\b",
+                    r"\b(?:speak|talk) (?:to|with)\b", r"\bsee (?:us|the (?:counter|desk|staff|pharmacist|librarian|teller|team))\b",
+                    r"\bcheck in\b", r"\bin person\b", r"\b(?:is|are) (?:now )?ready\b",
+                    r"\b(?:during|at|on) (?:your|our) last visit\b")
+# Money or anything of value handed over there isn't a counter notice: "wire $500",
+# "buy prepaid cards", "get a bank draft", "a certified cheque", "gold bars".
+_PAYS_THERE = _any(r"\b(?:wir(?:e|es|ed|ing)|(?:e-?)?transfer\w*|deposit\w*|withdr[ae]w\w*|remit\w*|pay\w*|"
+                   r"atms?|kiosks?|prepaid|gift ?cards?|vouchers?|money|cash|funds?|fees?|owe[sd]?|owing|debts?|loans?|"
+                   r"refunds?|bonds?|collateral|bail|drafts?|cheques?|money ?orders?|bitcoin|btc|crypto\w*|usdt|coins?|"
+                   r"tokens?|gold|silver|bullion|interac|zelle|venmo|cash ?app|paypal|western union|moneygram|"
+                   r"buy\w*|purchas\w*|load|reload|top ?-?up|dollars?|bucks)\b",
+                   r"\b(?:get|bring|buy|send|mail|deposit|blank|sign|write|certified|cashier'?s?)\b (?:\w+ ){0,2}checks?\b",
+                   r"\bsend\w*\b(?! stop\b)", _MONEY_SUM)
 _REACHED = _any(r"\b(?:call\w*|ring|dial|contact|e-?mail|text|message|reply|respond|chat|dm)\b",
                 r"\bphone (?:us|me|them|back|the|our|this|that)\b")
 _ELSEWHERE = _any(r"\b(?:link|online|imm?edi\w*|urgent\w*|pins?|password|passcode|couriers?|cash|bitcoin|gift cards?)\b",
@@ -1394,7 +1406,14 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     if hosts and not unknown and not plain and (
             not _WANTS_YOU.search(text) or _about_its_site(text, hosts) and not _PAST_THE_SITE.search(_OPT_OUT.sub(" ", text))):
         return None
-    return text, bool(unknown if hosts else not whole and _LOST_LINK.search(text.rstrip()))
+    return text, bool(unknown if hosts else not whole and _lost_link(text.rstrip()))
+
+
+def _lost_link(text: str) -> bool:
+    """A link cut off at the end. "See us at your next visit." ends on a day you come in:
+    only the last few words are read again, so this stays quick on any length."""
+    day = _DAY_VISIT_END.search(text, max(0, len(text) - 60))
+    return bool(_LOST_LINK.search(text[:day.start()].rstrip() if day else text))
 
 
 def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
@@ -1446,8 +1465,9 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     # risky: no link, no number, nothing to send back.
     leads = sent or any(anyone_can_post(h) or _on(h, own) for h in hosts)
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
-    at_desk = nowhere and bool(_THEIR_PLACE.search(text) or _WALK_IN.search(text) and not (
-        _REACHED.search(text) or _IN_A_RUSH.search(text) or _PRESSES.search(text) or _PAYS_THERE.search(text)))
+    at_desk = nowhere and bool(_THEIR_PLACE.search(text) or _WALK_IN.search(text) and _DESK_ERRAND.search(text) and not (
+        _REACHED.search(text) or _IN_A_RUSH.search(_DAY_VISIT_ANY.sub(" ", text)) or _PRESSES.search(text) or
+        _PAYS_THERE.search(text)))
     called = bool(_PHONE.search(text))
     # In an email, a gym whose only way out is its own site: "Your card has expired, you can update it here."
     at_its_own = whole and not called and bool(hosts) and all(_on(h, own) for h in hosts)

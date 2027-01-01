@@ -27,6 +27,8 @@ CALM = [
     "Your card is ready at a branch.",
     "Your new debit card is ready. Visit a branch to pick it up.",
     "Your card was blocked. Visit a branch to order a new card.",
+    "Your account is on hold. Please see us at your next visit. Thank you.",
+    "Your card was blocked. Please check in at a branch with ID.",
 ]
 
 # The same stories with somewhere to send you: each must still warn.
@@ -68,6 +70,18 @@ STILL_WARNED = [
     "Your account is locked. Visit a store and purchase vouchers.",
     "Your account is locked. Visit a branch and get a money order.",
     "Your account is locked. Visit a branch. Pay 50 dollars.",
+    "Your account is locked. At your next visit to a branch, wire $500 to unlock it.",
+    "Your account is locked. Visit a branch and get a bank draft.",
+    "Your account is locked. Visit a branch and get a certified cheque.",
+    "Your account is locked. Visit a branch and get a cashier's check.",
+    "Your account is locked. Visit a branch to reactivate it and get a bank draft.",
+    "Your account is locked. On your next visit to a branch, bring a certified cheque.",
+    "Your account is locked. Please see us on your next visit and bring cash.",
+    "Your account is locked. Visit a branch with ID and sign a blank check.",
+    # A counter but nothing you go there for.
+    "Your account is locked. Visit a store and pick up gold bars.",
+    "Your account is locked. Visit a branch and get a notary bond.",
+    "Your account is locked. At your next visit, buy gold bars.",
     # "Next visit" as an order, not a day you come in.
     "Your account is locked. Next visit a branch to send money.",
     "Your account is locked. Next visit an ATM.",
