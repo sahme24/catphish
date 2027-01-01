@@ -311,7 +311,8 @@ def test_the_bank_guide_says_never_to_share_a_code_and_how_to_call_back():
 def test_the_link_guide_never_tells_anyone_to_open_the_link():
     text = _text(_get("/guides/check-a-link"))
     assert "The safest check is not to use the link at all." in text
-    assert "None of them open it." in text
+    assert "None of them open it on your own device." in text
+    assert "isolated browser on its server" in text
     assert "A clean result doesn't prove a link is safe" in text
     assert "/faq#faq-links" in _Page(_get("/guides/check-a-link")).links
     assert 'id="faq-links"' in _get("/faq")
