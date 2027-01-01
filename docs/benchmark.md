@@ -4,6 +4,8 @@ How often does CatPhish catch real scams, and how often does it warn about ordin
 
 Measured on 23 December 2026, on the version that went live that day (`8631afb`). The first version of this page was measured on 20 December at `edf622c`; its numbers are shown as "20 Dec" where that helps. The AI review on emails was measured on 22 December at `7a848f5`, and its instructions for emails have not changed since.
 
+Updated on 1 January 2027: [January 2027](#january-2027-recent-messages-checks-alone) adds messages from 2025 and 2026 and much larger runs, with the checks alone. Every December number on this page is unchanged.
+
 ## In short
 
 A message counts as **caught** or **flagged** when CatPhish says "Be careful" or "Likely scam".
@@ -27,6 +29,63 @@ The live site runs the checks and then the AI review. When the AI review isn't a
 - **None of the 4,467 public ordinary texts was flagged,** but those are mostly friends chatting around 2011. On 500 newer-style ordinary texts written for this test, which we never read, 10 were flagged: 2.0% (95%: 1.1% to 3.6%).
 - **These genuine texts are the hard ones.** They were picked because they looked odd, so 39.0% is not the rate for the ordinary texts on your phone. It does show a weak spot: the AI review is too careful with genuine debt collectors and bank alerts.
 - **Without the AI review, the checks miss about 3 in 10 phishing emails and almost half of the reported scam texts.** *Nothing found* never means a message is safe.
+
+## January 2027: recent messages, checks alone
+
+Measured on 1 January 2027 on the live version (`4573014`), with the checks alone: no AI review, no outside lookups, no saved scam lists, and no link opened, not even in a sandbox. SpamAssassin and the word model were off too, so these checks do less than the checks alone in the December tables. The AI review was not measured on this set, so none of these numbers can be compared with the AI review column above.
+
+The set holds 15,120 messages, mostly dated 2025 and 2026: 948 scams and 14,172 ordinary messages. Each message is one campaign: copies and near copies were counted once.
+
+| | Checks alone |
+| - | - |
+| **Phishing emails in English caught** (2025 and 2026, trap mailboxes and published scam warnings) | **67.7%** (130 of 192; 95%: 60.8% to 73.9%) |
+| Of those, the ones confirmed in a second, blind check | 70.9% (83 of 117; 95%: 62.2% to 78.4%) |
+| Phishing emails in English from July to December 2026 | 58.5% (48 of 82; 95%: 47.7% to 68.6%) |
+| Phishing emails in other languages caught | 23.5% (42 of 179; 95%: 17.9% to 30.2%) |
+| All scams in other languages caught, emails and texts | 6.5% (47 of 728; 95%: 4.9% to 8.5%) |
+| Scam texts in Turkish caught | 0.4% (2 of 488; 95%: 0.1% to 1.5%) |
+| **Ordinary emails wrongly flagged** (2025 and 2026 public mailing lists) | **3.5%** (455 of 13,184; 95%: 3.2% to 3.8%) |
+| Of those, shown as "Likely scam" | 0.07% (9 of 13,184; 95%: 0.04% to 0.13%) |
+| Ordinary mailing list emails from July to December 2026 wrongly flagged | 3.5% (250 of 7,061; 95%: 3.1% to 4.0%) |
+| Account, sign-in, receipt, shipping and notice emails from open source apps, wrongly flagged | 7.8% (60 of 769; 95%: 6.1% to 9.9%) |
+| Ordinary shop and service texts wrongly flagged (Lithuanian senders, in English) | 11.4% (14 of 123; 95%: 6.9% to 18.2%) |
+
+**Read these numbers with care:**
+
+- **Other languages are the weak spot.** The checks have no Turkish wording, and the Turkish and published warning scam texts came with their links replaced by placeholders, which leaves the checks little to go on. Only 15 of the ordinary messages are in other languages. None of them was wrongly flagged (0 of 15), but that is too few to estimate a false alarm rate reliably.
+- **The newest scams are the hardest, again.** English phishing emails from July to December 2026 were caught least often. Those dates come from the messages themselves, so they are only as good as the senders' own dates.
+- **The ordinary mail is mostly developer mailing lists** and example emails rendered from open source apps. Bank, shop and delivery emails from real senders are missing, so expect a different rate in your inbox.
+- **Checks alone, not the live site.** The live site adds the AI review, outside lookups, the saved scam lists, the link sandbox and SpamAssassin. How much they add on this set was not measured.
+- **Labels.** The trap mailbox emails were screened once before scanning; 117 were confirmed in a second, blind check by an AI reviewer that did not see our results, and it could not tell for 1 more. The other scams rest on that first screen or on the collection's own label. Ordinary messages are taken as ordinary from where they came from: the mailing list, the app or the collection's own label.
+- Some of these messages also appear in the larger runs below.
+
+| Collection, January 2027 | What it is | Messages | Licence |
+| - | - | - | - |
+| [phishing_pot](https://github.com/rf-peixoto/phishing_pot), 2025 and 2026 | Phishing sent to trap mailboxes, in English and other languages | 359 | CC BY-NC 4.0, Rodrigo Peixoto |
+| [scamdb](https://github.com/nahuelsantos/scamdb) | Scam texts and emails quoted in dated official warnings and news reports | 101 | CC BY 4.0 |
+| [smishing-tr](https://huggingface.co/datasets/esadozkan/smishing-tr) | Turkish scam texts from consumer complaints | 488 | CC BY-NC 4.0 |
+| Public developer mailing lists (Apache, GNU, OpenStack), 2025 and 2026 | Ordinary list mail, taken as genuine from the list it was sent to | 13,184 | No open licence: used for testing only, not republished |
+| Open source app templates | Account, sign-in, receipt, shipping and notice emails rendered with example values | 769 | Each project's own licence |
+| [PhishFuzzer](https://github.com/DataPhish/PhishFuzzer) seeds | Ordinary emails written by people, in several languages | 96 | CC BY-NC 4.0 |
+| [Shop and service texts](https://doi.org/10.5281/zenodo.25485809) | Ordinary texts from Lithuanian senders, in English | 123 | CC BY 4.0 |
+
+### At scale
+
+To look for crashes, hangs and slow spots, we also ran much bigger collections through the same offline checks. Counting the set above, January's tests ran more than 770,000 distinct messages and links through the checks, more than 1.76 million times in all, with 0 crashes. No message in these larger runs was sent to an AI company.
+
+| Test, 1 January 2027, checks alone | Messages | Result |
+| - | - | - |
+| Recent and made-up links, each checked three ways: alone, as a text and inside an email | 462,728 | 0 crashes |
+| Public text messages, 2003 to 2026, real and AI-written | 129,616 | 0 crashes |
+| Full emails, mostly 2025 and 2026 | 117,586 | 0 crashes |
+| Made-up stress messages built to break the checks | 50,000 | 0 crashes, no hangs |
+| Ordinary 2025 and 2026 emails from Apache mailing lists wrongly flagged | 105,020 | 1.8% (1,912; 95%: 1.7% to 1.9%) |
+| Scam texts from 2022 to 2023 caught (public collections, fuzzy signatures off) | 29,399 | 64.8% (19,057; 95%: 64.3% to 65.4%) |
+| Ordinary texts from 2003 to 2015 wrongly flagged | 49,904 | 0.02% (11; 95%: 0.01% to 0.04%) |
+
+- **Crash tests and accuracy are kept apart.** The made-up links, the made-up stress messages and the AI-written texts count only towards the crash rows. None of them is in any catch rate or false alarm rate on this page.
+- **Most of the 105,020 list emails are automated notices** from the projects' own tools, which rarely get a warning. Mail written by people is flagged more often, so the curated set above, with one message per campaign, is the better guide.
+- Some scam texts from 2022 to 2023 were read while tuning the checks, so that rate is flattering.
 
 ## What we tested
 
