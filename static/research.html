@@ -144,6 +144,13 @@
   .numbers summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--dim); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .numbers summary:hover { color: var(--ink); }
 
+  /* January 2027: one row for each kind of scam, its rate on its 95% range. */
+  .by .upd { display: block; }
+  #figure-5 .plot { padding: 0 8px 28px; }
+  #figure-5 .plot svg { height: 226px; }
+  #figure-5 .plot .lab { font-weight: 400; }
+  .trust .t + .numbers { margin-top: 12px; }
+
   /* -------------------------------------------------------------- tables */
   .t { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.4; }
   .t th, .t td { padding: 14px 16px 14px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
@@ -220,6 +227,7 @@
   .fold .in li { margin: 8px 0; }
   .fold .in ul { margin: 0; padding-left: 1.2em; }
   .fold .t th { color: var(--ink); }
+  #appendix .t thead th { overflow-wrap: normal; }
 
   .end { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 20px var(--side) 48px; border-top: 1px solid var(--line); font-size: 0.9375rem; }
   .end a { padding: 10px 0; color: var(--dim); }
@@ -311,7 +319,7 @@
       <p class="sub">We tested it on thousands of real messages, to see what it catches, what it misses and when not to lean on it.</p>
       <div class="by">
         <span class="face"><img src="/static/art/salman-ahmed.jpg" alt="Salman Ahmed" width="48" height="48"></span>
-        <p><b>Salman Ahmed</b><span>Founder, CatPhish AI</span><i> · </i><span>December 2026</span></p>
+        <p><b>Salman Ahmed</b><span>Founder, CatPhish AI</span><i> · </i><span>December 2026</span><span class="upd">Updated January 2027</span></p>
       </div>
     </div>
     <figure class="den" id="picture">
@@ -582,6 +590,95 @@
     </div>
   </section>
 
+  <section id="january">
+    <div class="pair">
+      <div>
+        <h2>January 2027: scams from 2025 and 2026</h2>
+        <p>The December test leaned on older mail. In January we went after newer messages: on 1 January 2027 we ran the live version on 15,120 messages, mostly from 2025 and 2026, each one a different campaign.</p>
+        <p>This time it was the checks alone: no AI review, no outside lookups, no saved scam lists and no link opened. They caught about two in three phishing emails in English. Scams in other languages are our weak spot: the checks caught 2 of 488 Turkish scam texts.</p>
+        <p class="dim">The AI review was not run on these messages, so these numbers can't be set beside the AI review numbers above.</p>
+      </div>
+      <figure id="figure-5">
+        <ul class="key"><li><span class="spot"></span>Checks alone</li></ul>
+        <div class="plot">
+          <svg role="img" aria-label="Phishing caught by the checks alone, 1 January 2027. English phishing emails: 67.7%, 130 of 192. English, July to December 2026: 58.5%, 48 of 82. Phishing emails in other languages: 23.5%, 42 of 179. Scam texts in Turkish: 0.4%, 2 of 488. The numbers are in the table below.">
+            <g class="grid"><line x1="25%" x2="25%" y1="0" y2="100%"/><line x1="50%" x2="50%" y1="0" y2="100%"/><line x1="75%" x2="75%" y1="0" y2="100%"/><line x1="100%" x2="100%" y1="0" y2="100%"/>
+              <line x2="100%" y1="36" y2="36"/><line x2="100%" y1="94" y2="94"/><line x2="100%" y1="152" y2="152"/><line x2="100%" y1="210" y2="210"/></g>
+            <line class="base" y1="0" y2="100%"/>
+            <g class="range"><line x1="60.8%" x2="73.9%" y1="36" y2="36"/><line x1="47.7%" x2="68.6%" y1="94" y2="94"/><line x1="17.9%" x2="30.2%" y1="152" y2="152"/><line x1="0.1%" x2="1.5%" y1="210" y2="210"/></g>
+            <circle cx="67.7%" cy="36" r="7"/><circle cx="58.5%" cy="94" r="7"/><circle cx="23.5%" cy="152" r="7"/><circle cx="0.4%" cy="210" r="7"/>
+            <text x="0" y="16">67.7%<tspan class="lab" dx="8">English phishing emails</tspan></text>
+            <text x="0" y="74">58.5%<tspan class="lab" dx="8">English, July to December 2026</tspan></text>
+            <text x="0" y="132">23.5%<tspan class="lab" dx="8">Phishing emails in other languages</tspan></text>
+            <text x="0" y="190">0.4%<tspan class="lab" dx="8">Scam texts in Turkish</tspan></text>
+            <g text-anchor="middle"><text class="tick" x="0" y="100%" dy="20" text-anchor="start">0%</text><text class="tick" x="50%" y="100%" dy="20">50%</text><text class="tick" x="100%" y="100%" dy="20" text-anchor="end">100%</text></g>
+          </svg>
+        </div>
+        <figcaption class="cap"><b>Figure 5.</b> Phishing caught by the checks alone, 1 January 2027. The newest English emails were the hardest, and the checks have no Turkish wording at all. Thin lines are the 95% ranges.</figcaption>
+        <details class="numbers"><summary>Numbers for Figure 5</summary>
+          <table class="t">
+            <thead><tr><th scope="col">Scams, 1 January 2027</th><th scope="col">Caught by the checks</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">English phishing emails<small>2025 and 2026</small></th><td>67.7%<small>130 of 192; 60.8% to 73.9%</small></td></tr>
+              <tr><th scope="row">Confirmed in a second, blind check<small>Of the English phishing emails</small></th><td>70.9%<small>83 of 117; 62.2% to 78.4%</small></td></tr>
+              <tr><th scope="row">English phishing emails<small>July to December 2026</small></th><td>58.5%<small>48 of 82; 47.7% to 68.6%</small></td></tr>
+              <tr><th scope="row">Phishing emails in other languages</th><td>23.5%<small>42 of 179; 17.9% to 30.2%</small></td></tr>
+              <tr><th scope="row">All scams in other languages<small>Emails and texts</small></th><td>6.5%<small>47 of 728; 4.9% to 8.5%</small></td></tr>
+              <tr><th scope="row">Scam texts in Turkish</th><td>0.4%<small>2 of 488; 0.1% to 1.5%</small></td></tr>
+            </tbody>
+          </table>
+        </details>
+      </figure>
+    </div>
+
+    <div class="pair">
+      <div>
+        <h3>False alarms on newer mail</h3>
+        <p>The ordinary messages are newer too: 13,184 emails from public developer mailing lists, and 769 account, sign-in and receipt emails rendered from open source apps. Emails that look like account and sign-in notices were flagged about twice as often as list mail.</p>
+        <p class="dim">Bank, shop and delivery emails from real senders are still missing, so expect a different rate in your inbox.</p>
+      </div>
+      <table class="t" style="align-self:center">
+        <thead><tr><th scope="col">Ordinary messages, 1 January 2027</th><th scope="col">Wrongly flagged by the checks</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Mailing list emails<small>2025 and 2026</small></th><td>3.5%<small>455 of 13,184; 3.2% to 3.8%</small></td></tr>
+          <tr><th scope="row">Mailing list emails<small>July to December 2026</small></th><td>3.5%<small>250 of 7,061; 3.1% to 4.0%</small></td></tr>
+          <tr><th scope="row">Emails from open source apps<small>Account, sign-in, receipt, shipping and notices</small></th><td>7.8%<small>60 of 769; 6.1% to 9.9%</small></td></tr>
+          <tr><th scope="row">Shop and service texts<small>Lithuanian senders, in English</small></th><td>11.4%<small>14 of 123; 6.9% to 18.2%</small></td></tr>
+          <tr><th scope="row">Messages in other languages</th><td>Not measured<small>Only 15 ordinary ones</small></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pair">
+      <div>
+        <h3>At scale</h3>
+        <p>To look for crashes, hangs and slow spots, we ran much bigger collections through the same offline checks. With the 15,120 above, that is more than 770,000 distinct messages and links, run through the checks more than 1.76 million times. Nothing crashed.</p>
+        <p class="dim">The made-up links, the stress messages and the AI-written texts only test that nothing breaks. None of them is in any rate on this page.</p>
+      </div>
+      <div style="align-self:center">
+        <table class="t">
+          <thead><tr><th scope="col">Test, checks alone</th><th scope="col">Messages</th><th scope="col">Crashes</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Recent and made-up links<small>Each checked alone, as a text and inside an email</small></th><td>462,728</td><td>0</td></tr>
+            <tr><th scope="row">Public text messages<small>2003 to 2026, real and AI-written</small></th><td>129,616</td><td>0</td></tr>
+            <tr><th scope="row">Full emails<small>Mostly 2025 and 2026</small></th><td>117,586</td><td>0</td></tr>
+            <tr><th scope="row">Made-up stress messages<small>Built to break the checks</small></th><td>50,000</td><td>0, and no hangs</td></tr>
+          </tbody>
+        </table>
+        <details class="numbers"><summary>Rates on the real messages in those runs</summary>
+          <table class="t">
+            <thead><tr><th scope="col">Real messages</th><th scope="col">Checks alone</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Apache mailing list emails<small>2025 and 2026, mostly automated notices</small></th><td>1.8% wrongly flagged<small>1,912 of 105,020; 1.7% to 1.9%</small></td></tr>
+              <tr><th scope="row">Scam texts, 2022 to 2023<small>Fuzzy signatures off. Some were read while tuning, so this flatters us</small></th><td>64.8% caught<small>19,057 of 29,399; 64.3% to 65.4%</small></td></tr>
+              <tr><th scope="row">Ordinary texts, 2003 to 2015</th><td>0.02% wrongly flagged<small>11 of 49,904; 0.01% to 0.04%</small></td></tr>
+            </tbody>
+          </table>
+        </details>
+      </div>
+    </div>
+  </section>
+
   <section id="appendix">
     <div class="pair">
       <div>
@@ -629,6 +726,26 @@
           <li>The real smishing texts are few, mostly American, and labelled by us.</li>
           <li>Outside lookups and the safe link browser are not part of any number here. One lookup, the age of a website, was tried on 200 messages on 20 December and changed no result.</li>
         </ul></div></details>
+        <details><summary>January 2027: collections and how we counted</summary><div class="in">
+          <table class="t">
+            <thead><tr><th scope="col">Collection</th><th scope="col">Messages</th><th scope="col">Licence</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><a href="https://github.com/rf-peixoto/phishing_pot" target="_blank" rel="noopener">phishing_pot</a><small>Phishing sent to trap mailboxes, 2025 and 2026</small></th><td>359</td><td>CC BY-NC 4.0, Rodrigo Peixoto</td></tr>
+              <tr><th scope="row"><a href="https://github.com/nahuelsantos/scamdb" target="_blank" rel="noopener">scamdb</a><small>Scams quoted in dated official warnings and news reports</small></th><td>101</td><td>CC BY 4.0</td></tr>
+              <tr><th scope="row"><a href="https://huggingface.co/datasets/esadozkan/smishing-tr" target="_blank" rel="noopener">smishing-tr</a><small>Turkish scam texts from consumer complaints</small></th><td>488</td><td>CC BY-NC 4.0</td></tr>
+              <tr><th scope="row">Public developer mailing lists<small>Apache, GNU and OpenStack, 2025 and 2026</small></th><td>13,184</td><td>Used for testing only, not republished</td></tr>
+              <tr><th scope="row">Open source app templates<small>Account, sign-in, receipt, shipping and notice emails</small></th><td>769</td><td>Each project's own licence</td></tr>
+              <tr><th scope="row"><a href="https://github.com/DataPhish/PhishFuzzer" target="_blank" rel="noopener">PhishFuzzer</a> seeds<small>Ordinary emails written by people, several languages</small></th><td>96</td><td>CC BY-NC 4.0</td></tr>
+              <tr><th scope="row"><a href="https://doi.org/10.5281/zenodo.25485809" target="_blank" rel="noopener">Shop and service texts</a><small>Lithuanian senders, in English</small></th><td>123</td><td>CC BY 4.0</td></tr>
+            </tbody>
+          </table>
+          <ul>
+            <li>Each message is one campaign: copies and near copies were counted once.</li>
+            <li>Checks alone, with no network: the AI review, outside lookups, saved scam lists, SpamAssassin and the word model were all off, and no link was opened.</li>
+            <li>117 of the trap mailbox emails were confirmed in a second, blind check by an AI reviewer that did not see our results. The other scams rest on one screen before scanning or on the collection's own label.</li>
+            <li>Dates come from the messages themselves, so the July to December 2026 rows are only as good as the senders' own dates.</li>
+          </ul>
+        </div></details>
       </div>
     </div>
   </section>

@@ -72,6 +72,16 @@ We test it on thousands of real messages and publish the misses too. Measured on
 
 That last row is the weak spot: CatPhish is too careful with genuine debt collectors and bank alerts. [How we tested](./docs/benchmark.md) has every number, and what each one can't tell you.
 
+Checks alone, on recent messages (1 January 2027, no AI review):
+
+| Recent messages | Result |
+| - | - |
+| Phishing emails in English, 2025 and 2026 | **67.7%** caught (130 of 192) |
+| Phishing emails in other languages | **23.5%** caught (42 of 179) |
+| Ordinary mailing list emails, 2025 and 2026 | **3.5%** wrongly flagged (455 of 13,184) |
+
+Scams in other languages are where the checks alone do worst. We also ran more than 770,000 distinct messages and links through the checks, with 0 crashes. The [January 2027 results](./docs/benchmark.md#january-2027-recent-messages-checks-alone) have the rest.
+
 **Read the research paper: [How we learned to trust CatPhish AI](https://catphishai.com/research).** It shows what CatPhish catches, what it misses, and how we tested it, in charts.
 
 ## The daily limit
