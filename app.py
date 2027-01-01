@@ -49,7 +49,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocketState
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 
@@ -3068,6 +3068,23 @@ def api_feedback(req: FeedbackRequest, request: Request,
             status_code=429,
             detail="Feedback limit reached for today. Thanks for helping improve CatPhish.")
     return {"ok": True}
+
+
+class WarnCount(BaseModel):
+    """One use of "Warn someone" on the scan page (static/share.js). It holds
+    one fixed word and nothing else: anything more is refused."""
+    model_config = ConfigDict(extra="forbid")
+    step: Literal["shown", "shared", "copied", "picture"]
+
+
+@app.post("/api/warn/count", status_code=204)
+def api_warn_count(req: WarnCount, request: Request) -> Response:
+    """Adds one to a total on the owner's stats page: how often "Warn someone"
+    was offered, and how often its words or picture went out. Nothing else is
+    read or kept: no account, cookie, case or message. Only our own page counts."""
+    if _same_origin_fetch(request):
+        _count("warn_" + req.step)
+    return Response(status_code=204)
 
 
 class ExplainRequest(BaseModel):
