@@ -721,6 +721,40 @@
       <div class="panel-body" id="planBody"></div>
     </div>
 
+    <!-- "Warn someone", after "Likely scam" and "Be careful" only. Every word
+         of the warning is written in share.js: nothing from the message. -->
+    <section class="panel hidden" id="sharePanel" aria-labelledby="shareTitle" style="margin-bottom:20px;">
+      <div class="panel-head"><h2 class="panel-title" id="shareTitle">Warn someone</h2></div>
+      <div class="panel-body">
+        <p class="share-why" id="shareWhy">Tell family and friends about this kind of scam. The warning never
+          includes your message, its links or who sent it.</p>
+        <div class="share-row">
+          <button type="button" class="btn primary" id="shareSend" aria-describedby="shareWhy">Send a warning</button>
+          <button type="button" class="btn" id="sharePicture" aria-describedby="shareWhy">Save as a picture</button>
+        </div>
+        <details class="share-see" id="shareSee">
+          <summary>See what they’ll get</summary>
+          <p class="share-words" id="shareWords"></p>
+        </details>
+        <p class="share-status" id="shareStatus" role="status"></p>
+      </div>
+    </section>
+    <style>
+      .share-why{margin:0;font-size:0.9375rem;line-height:1.55;color:var(--dim);}
+      .share-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;}
+      .share-row .btn{flex:1 1 auto;justify-content:center;min-height:44px;}
+      @media (min-width:48em){.share-row .btn{flex:0 0 auto;}}
+      .share-see{margin-top:14px;}
+      .share-see summary{cursor:pointer;font-size:0.875rem;font-weight:600;color:var(--ink);
+        min-height:44px;display:flex;align-items:center;width:max-content;max-width:100%;}
+      .share-see summary:hover{text-decoration:underline;text-underline-offset:4px;}
+      .share-words{margin:4px 0 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;
+        background:var(--bg-soft);color:var(--ink);font-size:0.875rem;line-height:1.55;
+        white-space:pre-wrap;overflow-wrap:anywhere;}
+      .share-status{margin:0;font-size:0.875rem;line-height:1.55;color:var(--ink);}
+      .share-status:not(:empty){margin-top:10px;}
+    </style>
+
     <!-- Links we skipped because they look personal. Nothing here is opened
          until the person picks one: see renderAsk(). -->
     <div class="panel" id="askPanel" style="margin-bottom:20px;display:none;">
@@ -1060,6 +1094,7 @@ Subject: Your package could not be delivered</span></div>
 <script src="/static/local-time.js?v=20261224"></script>
 <script src="/static/trick.js?v=20261224"></script>
 <script src="/static/warn.js?v=20261224"></script>
+<script src="/static/share.js?v=20270101"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -2930,6 +2965,7 @@ function render(c){
   $("rawSource").innerHTML = src;
 
   renderPlan(c);
+  Share.offer(c);
 
   $("adviceList").innerHTML = (c.recommendations || [])
     .map(s => `<li>${esc(s)}</li>`).join("");

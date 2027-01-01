@@ -39,6 +39,9 @@ _BOT_RE = re.compile(
     r"preview|lighthouse", re.I)
 
 _SCAN_PATHS = ("/api/scan", "/api/scan/image")
+# The uses of "Warn someone" on the scan page that are counted (app.py's
+# WarnCount, static/share.js), each as one total.
+WARN_STEPS = ("shown", "shared", "copied", "picture")
 # The scan page streams its scans over this socket; the upgrade is logged as
 # a GET with status 101 when the socket closes.
 _SCAN_SOCKET = "/ws/scan"
@@ -123,6 +126,10 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                               "guest_ai_calls:" + db.utc_day()),
                 "accounts": sum(db.shared_uses(conn, name, day_ago)
                                 for name in ("ai_uses", "ai_retries"))},
+            # "Warn someone": offered, sent as words, copied, and sent or saved as a
+            # picture. The people a warning brought are in traffic, source "warn".
+            "warn": {step: one("SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = ?",
+                               "warn_" + step) for step in WARN_STEPS},
             "guest_scans_total": one(
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),
             "own_key_scans_total": one(

@@ -96,6 +96,8 @@
       <div id="guestActivity" style="margin-top:6px;font-size:0.875rem;line-height:1.6;"></div>
       <div class="lab" style="margin-top:14px;">AI reviews today</div>
       <div id="aiToday" style="margin-top:6px;font-size:0.875rem;line-height:1.6;"></div>
+      <div class="lab" style="margin-top:14px;">Warn someone, all time</div>
+      <div id="warnActivity" style="margin-top:6px;font-size:0.875rem;line-height:1.6;"></div>
     </div>
 
     <div class="panel">
@@ -381,6 +383,9 @@ CatPhish.topbar("/stats").then(async user => {
   $("guestActivity").textContent = `${fmt(g.ai_scans)} AI scans · ${fmt(g.basic_scans)} basic scans · `
     + `${fmt(g.signin_prompts)} sign-in prompts on basic results · ${fmt(g.signins)} sign-ins after AI review · `
     + `${fmt(g.ai_cap_hits)} guest AI cap hits`;
+  const w = u.warn || {};
+  $("warnActivity").textContent = `${fmt(w.shown || 0)} offered · ${fmt(w.shared || 0)} sent as words · `
+    + `${fmt(w.copied || 0)} copied · ${fmt(w.picture || 0)} pictures. The people they brought: source "warn" below.`;
   $("aiToday").textContent = `${fmt(u.ai_today.guests)} for guests since midnight UTC · `
     + `${fmt(u.ai_today.accounts)} for accounts in the last 24 hours`;
   $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time · ${fmt(u.own_key_scans_total || 0)} on their own key (${fmt(Math.max((u.own_key_scans_total || 0) - (u.own_key_scans_openai_total || 0) - (u.own_key_scans_google_total || 0) - (u.own_key_scans_openrouter_total || 0), 0))} Claude, ${fmt(u.own_key_scans_openai_total || 0)} OpenAI, ${fmt(u.own_key_scans_google_total || 0)} Google, ${fmt(u.own_key_scans_openrouter_total || 0)} OpenRouter)`;
