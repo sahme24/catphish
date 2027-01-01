@@ -390,6 +390,45 @@ def test_the_warning_follows_a_changed_result(opened, scams):
     assert [step["step"] for step in _steps(page)] == ["shown", "shown"]
 
 
+# A Share menu that stays open until the test closes it with a failure.
+HELD = """() => {
+  window.held = [];
+  Object.defineProperty(navigator, 'canShare', {configurable: true, value: () => true});
+  Object.defineProperty(navigator, 'share', {configurable: true,
+    value: () => new Promise((_, no) => window.held.push(() => no(new DOMException('no', 'NotAllowedError'))))});
+}"""
+
+
+@pytest.mark.parametrize("button", ["#shareSend", "#sharePicture"])
+@pytest.mark.parametrize("then", ["family", "calm"])
+def test_a_share_that_fails_after_the_result_changed_touches_nothing(opened, scams, button, then):
+    """The Share menu fails only after a newer result came in: nothing of the newer one is copied or saved."""
+    page = opened(scams["parcel"])
+    page.locator("#sharePanel").wait_for()
+    page.evaluate(HELD)
+    page.evaluate("() => navigator.clipboard.writeText('untouched')")
+    saved = []
+    page.on("download", lambda download: saved.append(download))
+    page.click(button)
+    page.wait_for_function("() => window.held.length > 0")
+    page.evaluate("next => { Object.assign(currentCase, next); render(currentCase); }", scams[then])
+    shown = page.locator("#shareWords").text_content()
+    page.evaluate("() => window.held[0]()")
+    page.wait_for_timeout(400)
+    assert page.broken == []
+    assert saved == []
+    assert page.evaluate("navigator.clipboard.readText()") == "untouched"
+    assert page.evaluate("getSelection().toString()") == ""
+    assert page.locator("#shareStatus").text_content() == ""
+    assert page.locator("#shareWords").text_content() == shown
+    if then == "calm":
+        assert page.locator("#sharePanel").is_hidden()
+    else:
+        assert shown.startswith("Be careful: family emergency message")
+        assert not page.locator("#shareSee").evaluate("el => el.open")
+    assert "picture" not in [step["step"] for step in _steps(page)]
+
+
 def test_the_count_carries_no_cookie_and_one_word(opened, scams, monkeypatch):
     seen = []
     real = app_module._same_origin_fetch

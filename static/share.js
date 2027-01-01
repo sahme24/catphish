@@ -255,12 +255,18 @@ const Share = (() => {
   const say = words => { $("shareStatus").textContent = words; };
   const closed = why => !!why && (why.name === "AbortError" || why.name === "InvalidStateError");
 
-  async function copy() {
+  /* Every step below runs for one result (`mine`, the turn it began on) and
+     holds its own words and picture. When a newer result came in while it
+     waited, it stops without touching the clipboard, a download or the page. */
+
+  async function copy(text, mine) {
     try {
-      await navigator.clipboard.writeText(now.text);
+      await navigator.clipboard.writeText(text);
+      if (mine !== turn) return;
       say("Copied. Paste it into a text or an email.");
       count("copied");
     } catch {
+      if (mine !== turn) return;
       // Without the clipboard, the words stand open and chosen, ready to copy by hand.
       $("shareSee").open = true;
       const range = document.createRange();
@@ -274,16 +280,18 @@ const Share = (() => {
 
   async function send() {
     say("");
-    const data = { title: now.head, text: now.text };
-    if (!shares(data)) { await copy(); return; }
+    const mine = turn, words = now;
+    if (!words) return;
+    const data = { title: words.head, text: words.text };
+    if (!shares(data)) { await copy(words.text, mine); return; }
     try {
       await navigator.share(data);
-      say("Thanks for warning them.");
       count("shared");
+      if (mine === turn) say("Thanks for warning them.");
     } catch (why) {
       // Closing the Share menu is no mistake, and neither is a second tap while
       // it opens. Anything else: the words, to copy.
-      if (!closed(why)) await copy();
+      if (mine === turn && !closed(why)) await copy(words.text, mine);
     }
   }
 
@@ -295,32 +303,35 @@ const Share = (() => {
 
   async function keep() {
     say("");
-    const mine = turn, button = $("sharePicture");
-    if (!made || made.turn !== mine) {
+    const mine = turn, words = now, button = $("sharePicture");
+    if (!words) return;
+    let ready = made && made.turn === mine ? made : null;
+    if (!ready) {
       button.disabled = true;
       try {
-        const done = await picture(now);
-        if (mine === turn) made = { turn: mine, ...done };
+        ready = { turn: mine, ...(await picture(words)) };
       } catch {
-        say("The picture didn't work here. Send the words instead.");
+        if (mine === turn) say("The picture didn't work here. Send the words instead.");
         return;
       } finally {
         button.disabled = false;
       }
       if (mine !== turn) return;
+      made = ready;
     }
-    if (!sharesFiles(made.file)) { save(); return; }
+    const { file, blob } = ready;
+    if (!sharesFiles(file)) { save(blob); return; }
     try {
-      await navigator.share({ files: [made.file], text: now.text });
-      say("Thanks for warning them.");
+      await navigator.share({ files: [file], text: words.text });
       count("picture");
+      if (mine === turn) say("Thanks for warning them.");
     } catch (why) {
-      if (!closed(why)) save();
+      if (mine === turn && !closed(why)) save(blob);
     }
   }
 
-  function save() {
-    const link = document.createElement("a"), url = URL.createObjectURL(made.blob);
+  function save(blob) {
+    const link = document.createElement("a"), url = URL.createObjectURL(blob);
     link.href = url;
     link.download = NAME;
     link.click();
