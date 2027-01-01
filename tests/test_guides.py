@@ -1,6 +1,8 @@
 """The scam guides: they load, search engines can find them, and they only
 send people to official places."""
 
+import base64
+import hashlib
 import os
 import re
 import tempfile
@@ -26,7 +28,10 @@ ABROAD = ("/guides/unpaid-toll-text-scam", "/guides/parcel-delivery-text-scam",
           "/guides/tax-refund-text-scam")
 # Shows real scam texts instead of a made-up one.
 CANADA_POST = "/guides/canada-post-text-scam"
-PAGES = ("/guides", *GUIDES, *ABROAD, CANADA_POST)
+# Everyday scams people search for in any country, each one straight to the checker.
+EVERYDAY = ("/guides/job-offer-scam", "/guides/bank-text-scam", "/guides/check-a-link",
+            "/guides/hi-mum-text-scam")
+PAGES = ("/guides", *GUIDES, *ABROAD, CANADA_POST, *EVERYDAY)
 
 OFFICIAL = {"www.canada.ca", "www.getcybersafe.gc.ca", "reportcyberandfraud.canada.ca",
             "antifraudcentre-centreantifraude.ca", "www.407etr.com", "newsroom.407etr.com",
@@ -42,7 +47,10 @@ OFFICIAL = {"www.canada.ca", "www.getcybersafe.gc.ca", "reportcyberandfraud.cana
             "www.nzpost.co.nz", "www.anpost.com", "www.canadapost-postescanada.ca",
             # Tax and government accounts.
             "www.irs.gov", "www.ssa.gov", "oig.ssa.gov", "www.servicesaustralia.gov.au",
-            "www.ato.gov.au", "www.ird.govt.nz", "www.revenue.ie"}
+            "www.ato.gov.au", "www.ird.govt.nz", "www.revenue.ie",
+            # Everyday scams: Canada's cyber security centre, the UK banks' 159 line, and
+            # Google's own page for whether it has marked a site as dangerous.
+            "www.cyber.gc.ca", "stopscamsuk.org.uk", "transparencyreport.google.com"}
 # The one page that isn't official: a news report that shows a scam text in full.
 NEWS = {"https://www.insauga.com/new-package-delivery-scam-hits-ontario/": CANADA_POST}
 # Copied from the official pages the guides link to, 16 December 2026. Check the
@@ -66,7 +74,15 @@ CONTACTS = {
     "mailto:phishing@hmrc.gov.uk",
     "mailto:reportascam@servicesaustralia.gov.au",
     "mailto:ReportScams@ato.gov.au",
+    # From here on, copied on 31 December 2026.
+    "mailto:reportphishing@apwg.org",  # the FTC sends scam emails here
+    "mailto:report@phishing.gov.uk",  # GOV.UK and the NCSC
+    "tel:03001232040",  # Report Fraud, England, Wales and Northern Ireland
+    "tel:159",  # Stop Scams UK: your bank, in the UK
 }
+# Words for a person, never a count of scans or a plan name.
+DASHES = re.compile("\u2014|\u2013|--")
+COUNT = re.compile(r"\b\d+ (free |guest |ai |daily )*scans?\b|\bscans? left\b|\bfree tier\b", re.I)
 
 
 class _Page(HTMLParser):
@@ -216,6 +232,104 @@ def test_the_guides_for_many_countries_cover_each_one(path):
     assert "Report Fraud" in rows["United Kingdom"] and "101 in Scotland" in rows["United Kingdom"]
     assert "Garda" in rows["Ireland"]
     assert 'class="smudge"' in source
+
+
+def _text(source: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", source).split())
+
+
+@pytest.mark.parametrize("path", EVERYDAY)
+def test_the_everyday_example_is_labelled_and_cannot_be_opened(path):
+    page = _Page(_get(path))
+    assert page.examples == 1 and page.example_links == 0
+    assert "We made up this example" in page.example
+    hosts = re.findall(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?=/)", page.example)
+    assert all(h.endswith(".example") for h in hosts)
+    # Nothing in it looks like a real address someone could type in.
+    assert not re.search(r"\b[a-z0-9-]+\.(?:com|ca|net|org)/", page.example)
+
+
+@pytest.mark.parametrize("path", EVERYDAY)
+def test_the_everyday_guides_lead_to_the_checker_and_are_honest_about_it(path):
+    source = _get(path)
+    text = _text(source)
+    assert "We read the official pages named under each part on 31 December 2026." in text
+    assert "a free, not-for-profit, open-source project" in text and "It has no connection to" in text
+    assert "It isn't a guarantee and it can make mistakes" in text
+    assert "Remove private details before you paste." in text
+    assert not re.search(r"\b(charity|registered)\b", text, re.I)
+    # One clear button to the checker, said the same way on each page.
+    assert source.count('<a class="btn primary" href="/scan">Check a suspicious message free</a>') == 1
+    assert "No account needed to try it." in text
+    # And a way there before the example, for someone who reads only the first steps.
+    links = _Page(source.split('<figure class="example">')[0]).links
+    assert "/scan" in links
+
+
+@pytest.mark.parametrize("path", EVERYDAY)
+def test_the_everyday_guides_say_where_to_report_it_in_each_country(path):
+    source = _get(path)
+    rows = dict(re.findall(r'<th scope="row">([^<]+)</th>\s*<td>(.*?)</td>', source, re.S))
+    assert list(rows) == ["Canada", "United States", "United Kingdom", "Australia",
+                          "New Zealand", "Ireland"]
+    assert {c for c, how in rows.items() if "<b>7726</b>" in how} == {
+        "Canada", "United States", "United Kingdom", "New Zealand"}
+    assert "https://reportcyberandfraud.canada.ca/" in rows["Canada"] and "tel:+1-888-495-8501" in rows["Canada"]
+    assert "https://reportfraud.ftc.gov/" in rows["United States"]
+    assert "Report Fraud" in rows["United Kingdom"] and "101 in Scotland" in rows["United Kingdom"]
+    assert "https://www.scamwatch.gov.au/report-a-scam" in rows["Australia"] and "tel:1800595160" in rows["Australia"]
+    assert "105" in rows["New Zealand"] and "Garda" in rows["Ireland"]
+
+
+def test_the_bank_guide_says_never_to_share_a_code_and_how_to_call_back():
+    text = _text(_get("/guides/bank-text-scam"))
+    assert "Never share a code your bank sends you" in text
+    assert "number on the back of your card" in text and "wait 10 minutes" in text
+    assert "call 159" in text
+
+
+def test_the_link_guide_never_tells_anyone_to_open_the_link():
+    text = _text(_get("/guides/check-a-link"))
+    assert "The safest check is not to use the link at all." in text
+    assert "None of them open it." in text
+    assert "A clean result doesn't prove a link is safe" in text
+    assert "/faq#faq-links" in _Page(_get("/guides/check-a-link")).links
+    assert 'id="faq-links"' in _get("/faq")
+
+
+@pytest.mark.parametrize("file", ("index", *(p.removeprefix("/guides/") for p in EVERYDAY)))
+def test_the_everyday_guides_use_plain_words(file):
+    # The file as written: the page as sent carries the style rules too.
+    source = (app_module.STATIC / "guides" / f"{file}.html").read_text(encoding="utf-8")
+    assert not DASHES.search(source)
+    assert not COUNT.search(_text(source))
+
+
+@pytest.mark.parametrize("path", EVERYDAY)
+def test_the_everyday_guides_run_only_their_own_scripts(path):
+    answer = client.get(path)
+    rules = dict(part.strip().split(" ", 1) for part in answer.headers["content-security-policy"].split(";") if part.strip())
+    assert "unsafe" not in rules["script-src"]
+    assert rules["frame-ancestors"] == "'none'" and rules["object-src"] == "'none'"
+    written = re.findall(r"<script>(.*?)</script>", answer.text, re.S)
+    assert written, "the page sets up its top bar"
+    for code in written:
+        assert f"'sha256-{base64.b64encode(hashlib.sha256(code.encode()).digest()).decode()}'" in rules["script-src"]
+    assert answer.headers["x-content-type-options"] == "nosniff"
+    assert answer.headers["referrer-policy"] == "no-referrer"
+
+
+@pytest.mark.parametrize("path", EVERYDAY)
+def test_the_everyday_guides_start_dark_with_a_way_past_the_menu(path):
+    source = _get(path)
+    assert '<html lang="en" data-theme="dark">' in source
+    assert '<a class="btn skip" id="skip" href="#main">Skip to content</a>\n<header id="topbar"></header>' in source
+    assert '<main class="guide" id="main">' in source
+
+
+def test_the_guides_page_lists_the_everyday_guides_first():
+    links = [link for link in _Page(_get("/guides")).links if link.startswith("/guides/")]
+    assert set(links[:4]) == set(EVERYDAY)
 
 
 def test_a_made_up_guide_is_not_found():

@@ -3963,6 +3963,26 @@ def page_guide_interac() -> Response:
     return _page("guides/interac-e-transfer-scam.html", whole=True)
 
 
+@app.get("/guides/job-offer-scam")
+def page_guide_job_offer() -> Response:
+    return _page("guides/job-offer-scam.html", whole=True)
+
+
+@app.get("/guides/bank-text-scam")
+def page_guide_bank_text() -> Response:
+    return _page("guides/bank-text-scam.html", whole=True)
+
+
+@app.get("/guides/check-a-link")
+def page_guide_check_a_link() -> Response:
+    return _page("guides/check-a-link.html", whole=True)
+
+
+@app.get("/guides/hi-mum-text-scam")
+def page_guide_hi_mum() -> Response:
+    return _page("guides/hi-mum-text-scam.html", whole=True)
+
+
 @app.get("/dashboard")
 def page_dashboard() -> Response:
     return _page("dashboard.html")
