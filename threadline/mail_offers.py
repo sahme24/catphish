@@ -250,7 +250,7 @@ _SHOPS: dict[str, tuple[str, ...]] = {
     "tesco": ("tesco.com",), "currys(?: pc world)?": ("currys.co.uk",), "carrefour": ("carrefour.com", "carrefour.fr", "carrefour.es"),
     "canadian tire": ("canadiantire.ca", "triangle.com"), "shoppers drug mart": ("shoppersdrugmart.ca", "pcoptimum.ca"),
     "tim hortons": ("timhortons.com", "timhortons.ca"), "starbucks": ("starbucks.com", "starbucks.ca"), "shein": ("shein.com",),
-    "jumbo": ("jumbo.com",), "dick'?s sporting goods": ("dickssportinggoods.com", "dcsg.com"), "sephora": ("sephora.com", "sephora.fr"),
+    "jumbo": ("jumbo.com",), "dick'?s sporting goods": ("dickssportinggoods.com", "dcsg.com"), "sephora": ("sephora.com", "sephora.ca", "sephora.fr"),
     "ikea": ("ikea.com",), "marriott": ("marriott.com",), "t-?mobile": ("t-mobile.com",), "verizon": ("verizon.com",),
     "venmo": ("venmo.com",), "cash ?app": ("cash.app", "square.com"), "louis vuitton": ("louisvuitton.com",),
     "ray-?ban": ("ray-ban.com",), "yeti": ("yeti.com",), "aarp": ("aarp.org",),

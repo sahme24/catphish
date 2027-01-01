@@ -290,7 +290,7 @@ _CUT_OFF = _any(rf"\b{_SERVICE}\b.{{0,45}}\b{_IS}\b.{{0,30}}\b{_CUT.replace('clo
                 r"\baccount\b.{0,40}\b(?:on|has been) (?:a )?hold\b")
 _DO_IT = _any(r"\b(?:send|text|give|provide|reply with|tell us) (?:us )?(?:your|the) (?:\w+ )?(?:pin|password|passcode|code)\b",
               r"\b(?:click|tap|press)\b.{0,25}\b(?:here|link|below|her)\b",
-              r"\bvisit(?:ing)?\b(?! (?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|office|store|warehouse)\b)", r"\blog ?[io]n\b",
+              r"(?<!next )(?<!last )\bvisit(?:ing)?\b(?! (?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|office|store|warehouse)\b)", r"\blog ?[io]n\b",
               r"\bsign in\b", r"\bgo to\b",
               r"\b(?:call|contact|phone|dial|ring|reach|whats ?app)\b.{0,60}(?:\d[\d ()+-]{5}|"
               r"\b(?:immediately|now|customer|officer|us|office|support)\b)",
@@ -395,7 +395,7 @@ _DIGIT_LETTER = re.compile(r"(?<=[a-z])[01345](?=[a-z])", re.I)
 
 # The text points to a link that isn't in it: people leave the link out when
 # they copy a message, or the phone cuts it off.
-_LOST_LINK = _any(r"\b(?:visit|via|here|link|below|follow|website|https?|www)\b[^\w?]{0,8}$",
+_LOST_LINK = _any(r"\b(?:(?<!next )(?<!last )visit|via|here|link|below|follow|website|https?|www)\b[^\w?]{0,8}$",
                   r"\w ?(?::|-?>|=)[^\w?]{0,8}$", r"\b(?:click|tap|press)\b(?: \w+){0,2} (?:here|link|below|url)\b",
                   r"\b(?:follow|via|use|using|visit|through|with|on|open) (?:the|this|our|"
                   r"your)(?: \w+){0,2} (?:link|url)\b", r"\blinks? below\b",
@@ -697,7 +697,7 @@ TEXT_SITES = (
     "economical.com", "bluecross.ca", "ab.bluecross.ca", "pac.bluecross.ca", "caa.ca", "caasco.com",
     # Shops and restaurants.
     "target.com", "homedepot.com", "homedepot.ca", "lowes.com", "rona.ca", "canadiantire.ca", "sportchek.ca",
-    "marks.com", "indigo.ca", "sephora.com", "ulta.com", "macys.com", "nordstrom.com", "kohls.com", "gap.com",
+    "marks.com", "indigo.ca", "sephora.com", "sephora.ca", "ulta.com", "macys.com", "nordstrom.com", "kohls.com", "gap.com",
     "gapcanada.ca", "oldnavy.com", "nike.com", "adidas.ca", "adidas.com", "lululemon.com", "hm.com", "zara.com",
     "uniqlo.com", "wayfair.com", "wayfair.ca", "staples.com", "staples.ca", "loblaws.ca", "nofrills.ca",
     "realcanadiansuperstore.ca", "pcoptimum.ca", "metro.ca", "sobeys.com", "petsmart.com", "petsmart.ca",
@@ -945,6 +945,13 @@ _PROOF = _any(r"\b(?:verify|validate|confirm|re-?activate|kyc|restore)\b")
 # Its own desk or app, and nothing else to follow.
 _THEIR_PLACE = _any(r"\b(?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|(?<!post )office|app|registrar)\b",
                     r"\bin (?:person|store|branch)\b", r"\bbring (?:\w+ )?id\b", r"\bpick it up\b")
+# A counter you walk up to: "visit a store near you", "a customer service centre". Only
+# for a text with no link or number that names no other way to reach them and doesn't hurry
+# you: "visit a branch or call us back" wants the call.
+_WALK_IN = _any(r"\b(?:an?|any|our|your|the|its|nearest) (?:\w+ ){0,3}(?:branch|desk|(?<!post )office|store|warehouse|"
+                r"cent(?:re|er)|counter|registrar)s?\b")
+_REACHED = _any(r"\b(?:call\w*|ring|dial|contact|e-?mail|text|message|reply|respond|chat|dm)\b",
+                r"\bphone (?:us|me|them|back|the|our|this|that)\b")
 _ELSEWHERE = _any(r"\b(?:link|online|imm?edi\w*|urgent\w*|pins?|password|passcode|couriers?|cash|bitcoin|gift cards?)\b",
                   r"\b(?:call|text|phone|ring|dial|contact|reach)\b.{0,40}\d{3}",
                   r"\b(?:reply|respond|send|text|message) (?!stop\b)")
@@ -1429,7 +1436,8 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     # risky: no link, no number, nothing to send back.
     leads = sent or any(anyone_can_post(h) or _on(h, own) for h in hosts)
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
-    at_desk = nowhere and bool(_THEIR_PLACE.search(text))
+    at_desk = nowhere and bool(_THEIR_PLACE.search(text) or _WALK_IN.search(text) and not (
+        _REACHED.search(text) or _IN_A_RUSH.search(text) or _PRESSES.search(text)))
     called = bool(_PHONE.search(text))
     # In an email, a gym whose only way out is its own site: "Your card has expired, you can update it here."
     at_its_own = whole and not called and bool(hosts) and all(_on(h, own) for h in hosts)

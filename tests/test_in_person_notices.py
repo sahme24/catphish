@@ -1,0 +1,68 @@
+"""Notices that only send you to a counter in person, and a shop's own site.
+
+A text with no link, no number and nothing to reply can't lead anywhere a
+scammer controls, so "visit a store near you" is no threat. The same words
+next to a strange link, a number or a request for a PIN still warn. All
+messages here are invented."""
+
+import pytest
+
+from threadline.sms import scan_sms
+
+CALM = [
+    "Your Presto card was suspended. Visit a customer service centre to reactivate it.",
+    "Your OC Transpo Presto card was suspended. Visit a customer service centre to reactivate it.",
+    "Your Compass card was deactivated. Visit a Compass customer service centre for a replacement.",
+    "Your account has been frozen. Please visit a TD branch with ID.",
+    "Your Canadian Tire Triangle account is locked. Please visit a store with ID.",
+    "Your phone service has been suspended. Visit a store near you to reactivate.",
+    "Lakeside Credit Union: your account is locked. You must verify your ID at a branch to open it again.",
+    "Your pharmacy account is on hold. Please speak to the pharmacist at your next visit.",
+    "Your library card was blocked for overdue fines. Please see the counter at any location.",
+    "Sephora: Your Beauty Insider points expire soon! Redeem now: https://sephora.ca/rewards",
+]
+
+# The same stories with somewhere to send you: each must still warn.
+STILL_WARNED = [
+    "Your card was suspended. Visit a customer service centre or call 1 888 555 0142 now to reactivate.",
+    "Your account is locked. Visit a branch or verify online at td-secure-login.com",
+    "Your Presto card was suspended. Visit a customer service centre at presto-renew.com",
+    "Your account has been frozen. Visit the nearest branch or reply with your PIN to unlock it.",
+    "Your phone service has been suspended. Visit a store near you or tap here: bit.ly/3xYz",
+    "Your phone service has been suspended. To reactivate visit",
+    "Your account is on hold. Please visit",
+    "Your account is on hold. Verify at your next visit to https://acct-verify.top/login",
+    "Your account has been frozen. Please visit a TD branch with ID or verify now at https://td-unlock.help",
+    "Your Canadian Tire Triangle account is locked. Please visit a store or call 1 844 555 0199 immediately.",
+    "Your OC Transpo Presto card was suspended. Visit a customer service centre or text your card number to 555 0142.",
+    "Sephora: Your points expire today! Redeem now: https://sephora-rewards.top",
+    "Sephora: Your points expire soon! Redeem now: https://sephora.ca.rewards-claim.com",
+    "Sephora: your points expire tonight. Redeem here: sephora-ca.shop/redeem",
+    "Your debit card has been locked. Visit your nearest branch or confirm your details at rbc-secure.info",
+    "Your account is suspended. Visit our office at the link below.",
+    # No digits, but it still wants you to call, write or reply.
+    "Your account is locked. Visit a branch or call us back at this number to unlock it.",
+    "Your card was suspended. Visit a store or call back on this number to reactivate it.",
+    "Your account has been frozen. Visit a branch or ring us back to verify your identity.",
+    "Your debit card is blocked. Visit a branch or call this number now.",
+    "Your account has been locked. Visit a branch, or simply reply to this text to unlock it.",
+    "Your SIM will be deactivated today. Visit a store or call us back right away.",
+    "Your account is locked. Visit your nearest branch or contact us to restore access.",
+    "Your card is suspended. Visit a branch or email us your card details.",
+    "Your phone service was suspended. Visit a store or phone us back to reactivate.",
+    "Your card is suspended. Visit a branch or DM us on Instagram.",
+]
+
+
+@pytest.mark.parametrize("text", CALM)
+def test_a_counter_in_person_gets_no_warning(text):
+    case = scan_sms(text, offline=True)
+    assert case.verdict == "LIKELY CLEAN"
+    assert not [f.title for f in case.findings if f.weight >= 20]
+
+
+@pytest.mark.parametrize("text", STILL_WARNED)
+def test_somewhere_else_to_go_still_warns(text):
+    case = scan_sms(text, offline=True)
+    assert case.verdict != "LIKELY CLEAN"
+    assert case.score >= 20
