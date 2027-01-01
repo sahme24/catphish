@@ -400,6 +400,8 @@ _LOST_LINK = _any(r"\b(?:visit|via|here|link|below|follow|website|https?|www)\b[
                   r"\b(?:follow|via|use|using|visit|through|with|on|open) (?:the|this|our|"
                   r"your)(?: \w+){0,2} (?:link|url)\b", r"\blinks? below\b",
                   r"\b(?:claim|obtain|collect|redeem|get|review) (?:(?:it|them|your \w+) )?here\b")
+# "See us at your next visit." ends on a day you come in, not on a cut off link.
+_VISIT_DAY_END = re.compile(r"\b(?:at|on|during) (?:your|our|the) (?:next|last) visit\W{0,8}$", re.I)
 
 _GO_THERE = _any(r"https?:", r"\bwww\.", r"\w\.[a-z]{2,6}/",
                  r"\b(?:visit|click|tap|link|via|follow|here|go to|log ?-?in|website)\b", r":\W{0,8}$")
@@ -697,7 +699,7 @@ TEXT_SITES = (
     "economical.com", "bluecross.ca", "ab.bluecross.ca", "pac.bluecross.ca", "caa.ca", "caasco.com",
     # Shops and restaurants.
     "target.com", "homedepot.com", "homedepot.ca", "lowes.com", "rona.ca", "canadiantire.ca", "sportchek.ca",
-    "marks.com", "indigo.ca", "sephora.com", "ulta.com", "macys.com", "nordstrom.com", "kohls.com", "gap.com",
+    "marks.com", "indigo.ca", "sephora.com", "sephora.ca", "ulta.com", "macys.com", "nordstrom.com", "kohls.com", "gap.com",
     "gapcanada.ca", "oldnavy.com", "nike.com", "adidas.ca", "adidas.com", "lululemon.com", "hm.com", "zara.com",
     "uniqlo.com", "wayfair.com", "wayfair.ca", "staples.com", "staples.ca", "loblaws.ca", "nofrills.ca",
     "realcanadiansuperstore.ca", "pcoptimum.ca", "metro.ca", "sobeys.com", "petsmart.com", "petsmart.ca",
@@ -1377,7 +1379,14 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     if hosts and not unknown and not plain and (
             not _WANTS_YOU.search(text) or _about_its_site(text, hosts) and not _PAST_THE_SITE.search(_OPT_OUT.sub(" ", text))):
         return None
-    return text, bool(unknown if hosts else not whole and _LOST_LINK.search(text.rstrip()))
+    return text, bool(unknown if hosts else not whole and _lost_link(text.rstrip()))
+
+
+def _lost_link(text: str) -> bool:
+    """A link cut off at the end. A closing "at your next visit" is read as a day you
+    come in and left out first; only the last 60 letters are searched for it."""
+    day = _VISIT_DAY_END.search(text, max(0, len(text) - 60))
+    return bool(_LOST_LINK.search(text[:day.start()].rstrip() if day else text))
 
 
 def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
