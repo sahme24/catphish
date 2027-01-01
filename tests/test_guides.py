@@ -295,7 +295,7 @@ def test_the_everyday_guides_say_where_to_report_it_in_each_country(path):
         "Canada", "United States", "United Kingdom", "New Zealand"}
     links = {country: set(_Page(how).links) for country, how in rows.items()}
     assert {"https://reportcyberandfraud.canada.ca/", "tel:+1-888-495-8501"} <= links["Canada"]
-    assert "https://reportfraud.ftc.gov/" in links["United States"]
+    assert {"https://reportfraud.ftc.gov/"} <= links["United States"]
     assert "Report Fraud" in rows["United Kingdom"] and "101 in Scotland" in rows["United Kingdom"]
     assert {"https://www.scamwatch.gov.au/report-a-scam", "tel:1800595160"} <= links["Australia"]
     assert "105" in rows["New Zealand"] and "Garda" in rows["Ireland"]
