@@ -52,7 +52,7 @@ The set holds 15,120 messages, mostly dated 2025 and 2026: 948 scams and 14,172 
 
 **Read these numbers with care:**
 
-- **Other languages are the weak spot.** The checks have no Turkish wording, and the Turkish and published warning scam texts came with their links replaced by placeholders, which leaves the checks little to go on. Only 15 of the ordinary messages are in other languages, too few to measure false alarms there.
+- **Other languages are the weak spot.** The checks have no Turkish wording, and the Turkish and published warning scam texts came with their links replaced by placeholders, which leaves the checks little to go on. Only 15 of the ordinary messages are in other languages. None of them was wrongly flagged (0 of 15), but that is too few to estimate a false alarm rate reliably.
 - **The newest scams are the hardest, again.** English phishing emails from July to December 2026 were caught least often. Those dates come from the messages themselves, so they are only as good as the senders' own dates.
 - **The ordinary mail is mostly developer mailing lists** and example emails rendered from open source apps. Bank, shop and delivery emails from real senders are missing, so expect a different rate in your inbox.
 - **Checks alone, not the live site.** The live site adds the AI review, outside lookups, the saved scam lists, the link sandbox and SpamAssassin. How much they add on this set was not measured.

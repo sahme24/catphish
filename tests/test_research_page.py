@@ -53,7 +53,17 @@ def test_january_says_checks_alone_and_keeps_the_weak_spot():
     page = _words(_between(PAGE, '<section id="january">', '<section id="appendix">'))
     assert "checks alone" in page and "no AI review" in page and "can't be set beside the AI review" in page
     assert "weak spot" in page and "2 of 488" in page
-    assert "not measured" in page.lower()
+    assert "Too few to estimate reliably" in page and "0 of 15 ordinary ones" in page
+    assert "App template emails were flagged about twice as often as list mail." in page
+    assert "account and sign-in notices" not in page
+
+
+def test_figure_5_caption_is_the_last_thing_in_its_figure():
+    """The HTML standard puts a figcaption first or last in its figure."""
+    figure = re.search(r'<figure id="figure-5">(.*?)</figure>', PAGE, re.S).group(1).strip()
+    assert figure.endswith("</figcaption>") and figure.count("<figcaption") == 1
+    assert "<details" not in figure
+    assert '</figure>\n      <details class="numbers"><summary>Numbers for Figure 5</summary>' in PAGE
 
 
 @pytest.mark.parametrize("name", ["static/research.html", "docs/benchmark.md", "README.md"])
