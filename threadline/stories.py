@@ -288,9 +288,13 @@ _CUT_OFF = _any(rf"\b{_SERVICE}\b.{{0,45}}\b{_IS}\b.{{0,30}}\b{_CUT.replace('clo
                 r"\b(?:unusual|suspicious) (?:\w+ )?activit(?:y|ies)\b.{0,60}\bverify\b",
                 r"\bplaced? on (?:a )?hold\b.{0,60}\baccount\b",
                 r"\baccount\b.{0,40}\b(?:on|has been) (?:a )?hold\b")
+# "At your next visit" is a day you come in. "Next visit an ATM" and "first verify, next visit ..." still tell you where to go.
+_NOUN_VISIT = "".join(rf"(?<!\b{w} {n} )" for w in ("your", "our", "the", "their", "a", "this", "that", "my", "his", "her", "each",
+                                                     "every", "at", "on", "in", "during", "before", "after", "until", "till", "by",
+                                                     "for", "upon", "from", "since") for n in ("next", "last"))
 _DO_IT = _any(r"\b(?:send|text|give|provide|reply with|tell us) (?:us )?(?:your|the) (?:\w+ )?(?:pin|password|passcode|code)\b",
               r"\b(?:click|tap|press)\b.{0,25}\b(?:here|link|below|her)\b",
-              r"(?<!next )(?<!last )\bvisit(?:ing)?\b(?! (?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|office|store|warehouse)\b)", r"\blog ?[io]n\b",
+              _NOUN_VISIT + r"\bvisit(?:ing)?\b(?! (?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|office|store|warehouse)\b)", r"\blog ?[io]n\b",
               r"\bsign in\b", r"\bgo to\b",
               r"\b(?:call|contact|phone|dial|ring|reach|whats ?app)\b.{0,60}(?:\d[\d ()+-]{5}|"
               r"\b(?:immediately|now|customer|officer|us|office|support)\b)",
@@ -395,7 +399,7 @@ _DIGIT_LETTER = re.compile(r"(?<=[a-z])[01345](?=[a-z])", re.I)
 
 # The text points to a link that isn't in it: people leave the link out when
 # they copy a message, or the phone cuts it off.
-_LOST_LINK = _any(r"\b(?:(?<!next )(?<!last )visit|via|here|link|below|follow|website|https?|www)\b[^\w?]{0,8}$",
+_LOST_LINK = _any(r"\b(?:" + _NOUN_VISIT + r"visit|via|here|link|below|follow|website|https?|www)\b[^\w?]{0,8}$",
                   r"\w ?(?::|-?>|=)[^\w?]{0,8}$", r"\b(?:click|tap|press)\b(?: \w+){0,2} (?:here|link|below|url)\b",
                   r"\b(?:follow|via|use|using|visit|through|with|on|open) (?:the|this|our|"
                   r"your)(?: \w+){0,2} (?:link|url)\b", r"\blinks? below\b",
@@ -950,6 +954,12 @@ _THEIR_PLACE = _any(r"\b(?:any|our|your|the) (?:\w+ ){0,2}(?:branch|desk|(?<!pos
 # you: "visit a branch or call us back" wants the call.
 _WALK_IN = _any(r"\b(?:an?|any|our|your|the|its|nearest) (?:\w+ ){0,3}(?:branch|desk|(?<!post )office|store|warehouse|"
                 r"cent(?:re|er)|counter|registrar)s?\b")
+# Money you hand over there isn't a counter notice: "visit a branch and wire $500", "visit a store to buy prepaid cards".
+_PAYS_THERE = _any(r"\b(?:wir(?:e|es|ed|ing)|(?:e-?)?transfer\w*|deposit\w*|withdr[ae]w\w*|remit\w*|pay|pays|paid|paying|payments?|"
+                   r"atms?|kiosks?|prepaid|gift ?cards?|vouchers?|money ?orders?|bitcoin|btc|crypto\w*|usdt|interac|zelle|venmo|"
+                   r"cash ?app|paypal|western union|moneygram)\b",
+                   r"\b(?:send\w*|buy\w*|purchas\w*|load|reload|top ?up)\b.{0,30}?\b(?:money|cash|funds?|cards?|codes?|coins?|tokens?|credits?)\b",
+                   _MONEY_SUM)
 _REACHED = _any(r"\b(?:call\w*|ring|dial|contact|e-?mail|text|message|reply|respond|chat|dm)\b",
                 r"\bphone (?:us|me|them|back|the|our|this|that)\b")
 _ELSEWHERE = _any(r"\b(?:link|online|imm?edi\w*|urgent\w*|pins?|password|passcode|couriers?|cash|bitcoin|gift cards?)\b",
@@ -1437,7 +1447,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     leads = sent or any(anyone_can_post(h) or _on(h, own) for h in hosts)
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
     at_desk = nowhere and bool(_THEIR_PLACE.search(text) or _WALK_IN.search(text) and not (
-        _REACHED.search(text) or _IN_A_RUSH.search(text) or _PRESSES.search(text)))
+        _REACHED.search(text) or _IN_A_RUSH.search(text) or _PRESSES.search(text) or _PAYS_THERE.search(text)))
     called = bool(_PHONE.search(text))
     # In an email, a gym whose only way out is its own site: "Your card has expired, you can update it here."
     at_its_own = whole and not called and bool(hosts) and all(_on(h, own) for h in hosts)

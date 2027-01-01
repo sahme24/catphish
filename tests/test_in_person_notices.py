@@ -20,6 +20,13 @@ CALM = [
     "Your pharmacy account is on hold. Please speak to the pharmacist at your next visit.",
     "Your library card was blocked for overdue fines. Please see the counter at any location.",
     "Sephora: Your Beauty Insider points expire soon! Redeem now: https://sephora.ca/rewards",
+    # A visit as a day you come in, and a card waiting at a counter.
+    "Your account is on hold. Please see us on your next visit.",
+    "Your account is on hold. We noticed this during your last visit to a branch.",
+    "Your account is locked. Please bring ID on your next visit to a branch.",
+    "Your card is ready at a branch.",
+    "Your new debit card is ready. Visit a branch to pick it up.",
+    "Your card was blocked. Visit a branch to order a new card.",
 ]
 
 # The same stories with somewhere to send you: each must still warn.
@@ -51,6 +58,21 @@ STILL_WARNED = [
     "Your card is suspended. Visit a branch or email us your card details.",
     "Your phone service was suspended. Visit a store or phone us back to reactivate.",
     "Your card is suspended. Visit a branch or DM us on Instagram.",
+    # Money handed over at the counter.
+    "Your account is locked. Visit a branch and wire $500 to unlock it.",
+    "Your account is locked. Visit a store to buy prepaid cards.",
+    "Your account is locked. Visit a branch and transfer funds to unlock it.",
+    "Your account is locked. Visit a branch and deposit $200.",
+    "Your account is locked. Visit a store and buy Apple cards.",
+    "Your account is locked. Visit a store and pay the fee.",
+    "Your account is locked. Visit a store and purchase vouchers.",
+    "Your account is locked. Visit a branch and get a money order.",
+    "Your account is locked. Visit a branch. Pay 50 dollars.",
+    # "Next visit" as an order, not a day you come in.
+    "Your account is locked. Next visit a branch to send money.",
+    "Your account is locked. Next visit an ATM.",
+    "Your account is locked. Next, visit a branch and wire money.",
+    "First verify, next visit acct-check.top",
 ]
 
 
