@@ -29,10 +29,11 @@ def test_only_the_pages_own_scripts_are_named():
     rule, page = _rule("/scan")
     written = [code.split("</script>")[0] for code in page.split("<script>")[1:]]
     want = {"'sha256-" + base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() + "'" for code in written}
-    assert len(want) == 2 and set(rule["script-src"].split()) == {"'self'"} | want
+    # Two of its own, and two that come with the bar at the top (threadline/pages.py).
+    assert len(want) == 4 and set(rule["script-src"].split()) == {"'self'"} | want
     # Every script is found: no other spelling of the tag, and none inside a comment.
     tags = re.findall(r"<script\b[^>]*>", page, re.I)
-    assert len(tags) == 2 + len(re.findall(r'<script src="/static/[\w./?=-]+"></script>', page))
+    assert len(tags) == 4 + len(re.findall(r'<script src="/static/[\w./?=-]+"></script>', page))
     assert not re.search(r"<script", "".join(re.findall(r"<!--.*?-->", page, re.S)), re.I)
     others, _ = _rule("/privacy")
     assert {k: v for k, v in rule.items() if k != "script-src"} == {k: v for k, v in others.items() if k != "script-src"}

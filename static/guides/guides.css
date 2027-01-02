@@ -11,6 +11,8 @@
 .guide .checked, .guide .source { color: var(--dim); font-size: 0.9375rem; }
 /* "e-Transfer", "407 ETR" and phone numbers shouldn't split across lines. */
 .guide .tel, .guide .keep { white-space: nowrap; }
+/* Very large letters (a phone at 200%): a number goes to the next line instead of off the screen. */
+@media (max-width: 16em) { .guide .tel { white-space: normal; } }
 
 .guide .answer { margin: 24px 0 0; padding: 20px 22px; background: var(--panel);
   border: 1px solid var(--line-strong); border-radius: var(--r-panel); font-size: 1.125rem; }

@@ -3835,7 +3835,7 @@ def page_index(request: Request) -> Response:
 
 @app.get("/login")
 def page_login() -> pages.Page:
-    return _page("auth.html")
+    return _page("auth.html", whole=True)
 
 
 @app.get("/architecture")
@@ -3872,12 +3872,12 @@ def page_history() -> Response:
 
 @app.get("/privacy")
 def page_privacy() -> Response:
-    return _page("privacy.html")
+    return _page("privacy.html", whole=True)
 
 
 @app.get("/terms")
 def page_terms() -> Response:
-    return _page("terms.html")
+    return _page("terms.html", whole=True)
 
 
 # The "Check this email" button in Outlook. Off until CATPHISH_OUTLOOK_BUTTON is on.

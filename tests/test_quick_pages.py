@@ -216,6 +216,7 @@ def test_a_changed_letter_file_gets_a_new_name():
     """Browsers keep these for good, so the same name must always be the same file."""
     names = {file.name: hashlib.sha256(file.read_bytes()).hexdigest()[:12] for file in (STATIC / "fonts").glob("*.woff2")}
     assert names == {
+        "figtree-cent.woff2": "223198fdfebe",
         "figtree-latin.woff2": "f30b5966499a",
         "figtree.woff2": "4ba7d3d09669",
         "gabarito-latin.woff2": "6b08b30c46e4",
@@ -261,6 +262,41 @@ def test_the_bar_is_there_before_the_answer_to_who_is_signed_in(site, path):  # 
     page.reload(wait_until="load")
     assert page.evaluate("document.documentElement.dataset.theme") == "light" and page.locator(".announce").count() == 0
     page.close()
+
+
+WITH_THE_BAR = ["/scan", "/faq", "/privacy", "/terms", "/guides", "/guides/407-etr-text-scam", "/login", "/history", "/dashboard", "/stats"]
+
+
+@pytest.mark.parametrize("path", WITH_THE_BAR)
+def test_every_page_brings_the_bar_of_the_front_page(client, path):
+    """Without it the whole page moved down when shared.js arrived."""
+    bar = re.compile(r'<header id="topbar">.*?</header>', re.S)
+    front, page = (bar.search(client.get(address).text)[0] for address in ("/", path))
+    assert 'class="navbar overlay"' in front
+    assert page == front.replace('class="navbar overlay"', 'class="navbar asking"')
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_page_starts_in_its_place_and_in_the_colours_somebody_picked(site, width):  # noqa: F811
+    browser, base = site
+    context = browser.new_context(viewport={"width": width, "height": 844}, reduced_motion="reduce")
+    context.add_init_script("localStorage.setItem('catphish-theme', 'light')")
+    for path in ("/scan", "/privacy", "/faq", "/terms", "/guides"):
+        page, held = context.new_page(), []
+        page.route("**/static/shared.js*", held.append)
+        page.goto(base + path, wait_until="commit")
+        page.locator("h1").wait_for()
+        until(page, "document.fonts.status === 'loaded'")
+        assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)", path
+        top = page.evaluate("document.querySelector('main').getBoundingClientRect().top")
+        assert top > 100
+        while not held:
+            page.wait_for_timeout(20)
+        held[0].continue_()
+        until(page, "document.querySelector('#topbar .navbar:not(.asking)')")
+        assert page.evaluate("document.querySelector('main').getBoundingClientRect().top") == pytest.approx(top, abs=1), path
+        page.close()
+    context.close()
 
 
 def test_the_bar_works_before_its_script_is_here(site):  # noqa: F811

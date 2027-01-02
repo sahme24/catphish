@@ -213,8 +213,9 @@ def test_the_menu_and_old_question_links_reach_the_right_page(site, width):
     links = page.locator(".nav-links a")
     links.first.wait_for()
     assert links.evaluate_all("items => items.map(a => a.getAttribute('href'))") == [
-        "/#answers", "/#checks", "/#trust", "/faq"]
-    for section in ("answers", "checks", "trust"):
+        "/#checks", "/research", "/#trust", "/faq"]
+    assert links.all_inner_texts() == ["How it works", "Research", "Privacy", "FAQ"]
+    for section in ("checks", "trust"):
         page.locator(f'.nav-links a[href="/#{section}"]').click()
         page.wait_for_url(base + "/#" + section)
         until(page, f"((y) => y >= 0 && y < 100)(document.querySelector('#{section} h2').getBoundingClientRect().top)")

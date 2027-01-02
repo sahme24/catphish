@@ -274,3 +274,20 @@ def test_the_pointer_shows_what_it_is_over(visit, path, spot, theme):  # noqa: F
 def test_a_failed_sign_in_is_read_out(visit):  # noqa: F811
     page = visit("/login?error=state")
     page.get_by_role("alert").filter(has_text="Sign-in session expired, please try again.").wait_for()
+
+
+@pytest.mark.parametrize("width, letters", [(390, 32), (320, 24), (320, 16)])
+def test_nothing_runs_off_a_real_phone(site, width, letters):  # noqa: F811
+    """A phone widens its own window for a page that is too wide, so this compares with the screen."""
+    browser, base = site
+    context = browser.new_context(viewport={"width": width, "height": 700}, is_mobile=True, has_touch=True)
+    for path in ("/", "/research", "/privacy", "/faq", "/guides", "/guides/check-a-link"):
+        page = context.new_page()
+        context.new_cdp_session(page).send("Page.setFontSizes", {"fontSizes": {"standard": letters, "fixed": letters}})
+        page.goto(base + path, wait_until="load")
+        assert page.evaluate("document.documentElement.scrollWidth") <= width, path
+        if letters == 16:    # the whole menu is on one row
+            links = page.locator("nav[aria-label='Main menu'] a")
+            assert links.count() == 4 and len({round(links.nth(i).bounding_box()["y"]) for i in range(4)}) == 1, path
+        page.close()
+    context.close()
