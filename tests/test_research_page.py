@@ -49,6 +49,23 @@ def test_every_january_number_is_in_the_report():
     assert [n for n in found if n not in report] == []
 
 
+def test_the_top_of_the_page_points_to_january():
+    box = _between(PAGE, '<aside class="update"', "</aside>")
+    words = " ".join(_words(box).split())
+    assert PAGE.index('id="picture"') < PAGE.index(box) < PAGE.index('<section id="nutshell">')
+    assert "January 2027 update" in words
+    assert "offline checks alone, with no AI review" in words
+    assert "494 emails in the picture above are December's test, the one with the AI review" in words
+    # Only these figures, and the January ones are in that part of the report.
+    assert [n for n in NUMBER.findall(words) if not YEAR.fullmatch(n)] == ["15,120", "770,000", "494"]
+    january = _between(REPORT, "## January 2027", "## What we tested")
+    assert "15,120 messages, mostly dated 2025 and 2026" in january
+    assert "more than 770,000 distinct messages and links" in january
+    assert '<a href="#january-2027">' in box
+    assert PAGE.count('id="january-2027"') == 1
+    assert '<h2 id="january-2027">January 2027' in PAGE
+
+
 def test_january_says_checks_alone_and_keeps_the_weak_spot():
     page = _words(_between(PAGE, '<section id="january">', '<section id="appendix">'))
     assert "checks alone" in page and "no AI review" in page and "can't be set beside the AI review" in page
@@ -78,6 +95,30 @@ def test_the_words_have_no_double_hyphen():
 def test_the_page_runs_no_script():
     """So its Content-Security-Policy allows no script at all."""
     assert not re.search(r"<script|\son[a-z]+\s*=|javascript:", PAGE, re.I)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_visitor_gets_from_the_front_page_to_january(site, width):  # noqa: F811
+    browser, base = site
+    page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+    page.goto(base + "/", wait_until="networkidle")
+    link = page.locator('.site-foot a[href="/research"]')
+    assert link.inner_text() == "Research"
+    link.click()
+    page.wait_for_url(base + "/research")
+    assert page.locator("script").count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+    # Nothing in the box is cut off or sticks out of it.
+    assert page.evaluate("""() => { const box = document.querySelector('.update'), edge = box.getBoundingClientRect();
+      return box.scrollWidth <= box.clientWidth && [...box.querySelectorAll('h2, p, a')].every(el => {
+        const b = el.getBoundingClientRect();
+        return b.left > edge.left && b.right < edge.right && b.top > edge.top && b.bottom < edge.bottom; }); }""")
+    jump = page.locator('.update a[href="#january-2027"]')
+    assert jump.bounding_box()["height"] >= 44
+    jump.click()
+    page.wait_for_url(base + "/research#january-2027")
+    assert 0 <= page.locator("#january-2027").bounding_box()["y"] < 100
+    page.close()
 
 
 @pytest.mark.parametrize("width", [390, 1280])
