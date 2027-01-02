@@ -1101,7 +1101,8 @@ def _sms_enrichment(sender: str, urls) -> list[Finding]:
 _AI_FAILURES_TO_REPORT = 5
 
 
-def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
+def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True,
+                may_escalate=lambda: True) -> tuple:
     """Independent AI read of a finished case: (opinion, key_problem).
 
     opinion is None on any failure. Fails soft: the heuristic verdict
@@ -1109,10 +1110,13 @@ def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
     person when their own key was used and didn't work, else None. A
     failed own-key call never falls back to the server's key: they asked
     for their account to be billed, so the scan goes on without AI.
+    A second opinion (ai.should_escalate) is charged through may_escalate,
+    like a retry through may_retry.
     """
     try:
         try:
-            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key,
+                                                 may_escalate=may_escalate)), None
         except Exception as e:
             # On the server's key, one more try: a timeout, an overloaded
             # model, a dropped connection, or a refusal (a second asking can
@@ -1122,7 +1126,8 @@ def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
             if own_key is not None or not may_retry():
                 raise
             logger.info("AI analysis failed once (%s), trying again", type(e).__name__)
-            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key,
+                                                 may_escalate=may_escalate)), None
     except Exception as e:
         if own_key is not None and userkey.is_rejection(e):
             logger.info("AI analysis: the person's own %s key was rejected (%s)",
@@ -1915,9 +1920,12 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
             access.limit_resets_at = db.next_reset()
         elif exhausted is None:
             asked = True
-            opinion, key_problem = _ai_opinion(
-                evidence, own_key, may_retry=(lambda: True) if user is not None else
-                (lambda: _reserve_guest_ai() is not None))
+            # A guest's retry or second opinion is one more AI call, so each
+            # is charged to the shared daily guest budget before it runs.
+            charge = ((lambda: True) if user is not None else
+                      (lambda: _reserve_guest_ai() is not None))
+            opinion, key_problem = _ai_opinion(evidence, own_key, may_retry=charge,
+                                               may_escalate=charge)
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the

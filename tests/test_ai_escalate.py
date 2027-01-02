@@ -259,3 +259,124 @@ def test_usage_is_logged_for_both_calls(fake, monkeypatch):
     assert [c["use"] for c in calls] == ["review", "escalate"]
     assert calls[1]["model"] == "claude-sonnet-5-6"
     assert calls[1]["outcome"] == "end_turn"
+
+
+def test_a_slow_second_opinion_stops_at_the_total_deadline(fake, monkeypatch):
+    """The SDK timeout caps each network phase, not the whole call. A second
+    opinion that never finishes still ends on time, the client is closed and
+    the first answer stands."""
+    import threading
+    import time
+    release = threading.Event()
+    closed = []
+
+    def slow(**kwargs):
+        fake.requests.append(kwargs)
+        if len(fake.requests) == 1:
+            return response(answer(42, summary="First look."))
+        release.wait(30)    # stalls far past the deadline
+        return response(answer(90))
+
+    monkeypatch.setattr(ai, "_client", lambda key: SimpleNamespace(
+        close=lambda: closed.append(True),
+        beta=SimpleNamespace(messages=SimpleNamespace(create=slow))))
+    on(monkeypatch)
+    monkeypatch.setenv("REPORTIT_AI_ESCALATE_TIMEOUT", "1")
+    started = time.monotonic()
+    try:
+        opinion = ai.analyze_case(case())
+    finally:
+        release.set()
+    took = time.monotonic() - started
+    assert took < 2.0
+    assert len(fake.requests) == 2
+    assert fake.requests[1]["timeout"] == 1.0
+    assert closed == [True]
+    assert opinion["risk_score"] == 42
+    assert opinion["summary"] == "First look."
+    assert opinion[ai.ESCALATION]["outcome"] == "TimeoutError"
+
+
+def test_the_deadline_never_passes_the_cap(fake, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ai, "_within", lambda seconds, client, call: (
+        seen.append(seconds), call())[1])
+    on(monkeypatch)
+    for given, expected in [("600", ai.API_TIMEOUT_S), ("0", 1.0), ("nan", 20.0), ("", 20.0)]:
+        monkeypatch.setenv("REPORTIT_AI_ESCALATE_TIMEOUT", given)
+        fake.requests.clear()
+        fake.replies = [response(answer(42)), response(answer(50))]
+        ai.analyze_case(case())
+        assert seen[-1] == expected == fake.requests[1]["timeout"]
+    assert max(seen) <= min(40.0, ai.API_TIMEOUT_S)
+
+
+@pytest.mark.parametrize("bad", [
+    "claude-sonnet-5-6\n", "claude sonnet", "claude-sonnet-5-6\nINFO fake line",
+    "claude\x07x", "claude\tx", "claude\x1b[31m", "claude?x=1", "claude&x", "claude#x",
+    "https://evil.example/v1", "http://x", "//evil", "anthropic/../x",
+    "anthropic/a/b", "-leading-dash", " claude-sonnet-5-6", "a" * 129, "clau\u0434e",
+])
+def test_an_unsafe_model_name_turns_it_off_and_is_never_logged(
+        fake, monkeypatch, caplog, bad):
+    monkeypatch.setattr(ai, "_warned_model", None)
+    on(monkeypatch, bad)
+    fake.replies = [response(answer(42))]
+    with caplog.at_level("WARNING", logger="threadline.ai"):
+        opinion = ai.analyze_case(case())
+        assert ai.escalate_model() == ""
+    assert len(fake.requests) == 1
+    assert ai.ESCALATION not in opinion
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "not a valid model name" in logged
+    assert bad not in logged and bad.strip() not in logged
+    assert "evil" not in logged and "\n" not in logged
+    # Warned once, not on every review.
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="threadline.ai"):
+        ai.escalate_model()
+    assert not caplog.records
+
+
+def test_plain_model_names_still_work(monkeypatch):
+    for given, expected in [("claude-sonnet-5-6", "claude-sonnet-5-6"),
+                            ("anthropic/claude-sonnet-5.6", "claude-sonnet-5-6"),
+                            ("claude-sonnet-5-6@2027", ""),
+                            ("us.anthropic.claude-sonnet-5-6-v1:0",
+                             "us.anthropic.claude-sonnet-5-6-v1:0")]:
+        monkeypatch.setenv("REPORTIT_AI_ESCALATE_MODEL", given)
+        assert ai.escalate_model() == expected
+
+
+@pytest.mark.parametrize("actions", [[None], [123], [""], ["  "], ["Ok", None],
+                                     [["nested"]], [{"a": 1}], [True]])
+def test_malformed_second_actions_keep_the_first(fake, monkeypatch, actions):
+    on(monkeypatch)
+    bad = json.dumps({"risk_score": 80, "confidence": "HIGH",
+                      "summary": "Second look.", "actions": actions})
+    fake.replies = [response(answer(42, summary="First look.")), response(bad)]
+    opinion = ai.analyze_case(case())
+    assert len(fake.requests) == 2
+    assert opinion["risk_score"] == 42
+    assert opinion["summary"] == "First look."
+    assert opinion["actions"] == ["Open the app directly."]
+    assert opinion[ai.ESCALATION]["outcome"] == "ValueError"
+
+
+def test_no_budget_means_no_second_call(fake, monkeypatch):
+    on(monkeypatch)
+    asked = []
+    fake.replies = [response(answer(42))]
+    opinion = ai.analyze_case(case(), may_escalate=lambda: asked.append(1) or False)
+    assert asked == [1]
+    assert len(fake.requests) == 1
+    assert opinion["risk_score"] == 42
+    assert opinion[ai.ESCALATION] == {"ran": False, "outcome": "no_budget"}
+
+
+def test_a_clear_answer_never_asks_for_budget(fake, monkeypatch):
+    on(monkeypatch)
+    asked = []
+    fake.replies = [response(answer(90))]
+    ai.analyze_case(case(), may_escalate=lambda: asked.append(1) or True)
+    assert asked == []

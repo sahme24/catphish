@@ -14,6 +14,7 @@ from threadline import db, scanner, stats
 
 from quick_db import no_disk_wait
 
+REAL_ANALYZE = app_module.ai.analyze_case
 PAYLOAD = {"raw": "From: customer@example.org\n\nPlease check the invoice."}
 
 
@@ -348,3 +349,68 @@ def test_sign_in_only_finishes_in_the_browser_that_started_it(guest, monkeypatch
     again = TestClient(app_module.app, base_url="https://testserver", cookies=cookies)
     assert again.get("/auth/google/callback", params=link,
                      follow_redirects=False).headers["location"] == "/login?error=state"
+
+
+def _real_review(monkeypatch, replies):
+    """The real ai.analyze_case with a second opinion on, against a fake
+    client: no network, no key, no cost. Returns the requests it was sent."""
+    import json as _json
+    from types import SimpleNamespace
+    requests = []
+
+    def reply(score):
+        return SimpleNamespace(
+            stop_reason="end_turn", model="m",
+            content=[SimpleNamespace(type="text", text=_json.dumps({
+                "risk_score": score, "confidence": "MEDIUM",
+                "summary": "Borderline.", "actions": ["Check it."]}))],
+            usage=None)
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        step = replies[len(requests) - 1]
+        if isinstance(step, BaseException):
+            raise step
+        return reply(step)
+
+    ai = app_module.ai
+    monkeypatch.setattr(ai, "analyze_case", REAL_ANALYZE)
+    monkeypatch.setattr(ai, "_client", lambda key: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
+    monkeypatch.setattr(ai, "_MODEL", "claude-haiku-5-5")
+    monkeypatch.setattr(ai, "_FAST_MODEL", "")
+    monkeypatch.setattr(ai, "should_skip_ai", lambda evidence: False)
+    monkeypatch.setenv("REPORTIT_AI_ESCALATE_MODEL", "claude-sonnet-5-6")
+    return requests
+
+
+def _guest_calls_today() -> int:
+    return next(n for n in range(0, 10) if db.guest_ai_available(n + 1))
+
+
+def test_a_guest_with_one_slot_left_never_gets_two_ai_calls(guest, monkeypatch):
+    client, _ = guest
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 1)
+    requests = _real_review(monkeypatch, [42, 80])
+    result = client.post("/api/scan", json=PAYLOAD).json()
+    assert len(requests) == 1
+    assert result["ai_status"] == "included"
+    assert _guest_calls_today() == 1
+
+
+def test_a_guest_second_opinion_is_charged_to_the_guest_budget(guest, monkeypatch):
+    client, _ = guest
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 2)
+    requests = _real_review(monkeypatch, [42, 80])
+    client.post("/api/scan", json=PAYLOAD)
+    assert [r["model"] for r in requests] == ["claude-haiku-5-5", "claude-sonnet-5-6"]
+    assert _guest_calls_today() == 2
+
+
+def test_a_guest_retry_and_second_opinion_stay_inside_the_cap(guest, monkeypatch):
+    client, _ = guest
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 2)
+    requests = _real_review(monkeypatch, [RuntimeError("overloaded"), 42, 80])
+    client.post("/api/scan", json=PAYLOAD)
+    assert len(requests) == 2
+    assert _guest_calls_today() == 2

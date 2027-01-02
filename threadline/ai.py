@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -100,13 +101,43 @@ def _env_number(name: str, default: float, low: float, high: float) -> float:
     return min(max(value, low), high)
 
 
+# A model name is letters, digits and . _ : / - only, starting with a letter
+# or digit: no spaces, line breaks, control characters, query characters or
+# URLs. Anything else turns the second opinion off.
+_MODEL_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
+_warned_model: str | None = None
+
+
+def _valid_model_name(name: str) -> bool:
+    return bool(_MODEL_NAME.fullmatch(name)) and "//" not in name
+
+
 def escalate_model() -> str:
     """The second opinion's model as the Claude API names it, or "" when off.
-    Also takes the OpenRouter spelling: anthropic/claude-sonnet-5.6."""
-    name = os.environ.get("REPORTIT_AI_ESCALATE_MODEL", "").strip()
-    if name.startswith("anthropic/"):
+    Also takes the OpenRouter spelling: anthropic/claude-sonnet-5.6. A name
+    that is not a plain model name turns it off, with a warning that never
+    repeats the value."""
+    global _warned_model
+    raw = os.environ.get("REPORTIT_AI_ESCALATE_MODEL", "")
+    if raw.strip() == "":
+        return ""
+    name = raw
+    if _valid_model_name(name) and name.startswith("anthropic/"):
         name = name[len("anthropic/"):].replace(".", "-")
-    return name
+    if _valid_model_name(name) and "/" not in name:
+        return name
+    if _warned_model != raw:
+        _warned_model = raw
+        logger.warning("REPORTIT_AI_ESCALATE_MODEL is not a valid model name "
+                       "(%d characters), so second opinions are off", len(raw))
+    return ""
+
+
+def _plain_actions(opinion: dict) -> bool:
+    """True when every action is a non-empty string."""
+    actions = opinion.get("actions")
+    return type(actions) is list and all(
+        type(a) is str and a.strip() != "" for a in actions)
 
 
 def escalate_band() -> tuple[int, int]:
@@ -317,6 +348,7 @@ def _usage_handler() -> logging.Handler:
     return handler
 
 
+logger = logging.getLogger(__name__)
 usage_logger = logging.getLogger("threadline.ai_usage")
 usage_logger.setLevel(logging.INFO)
 if not usage_logger.handlers:
@@ -831,11 +863,12 @@ def failed_in_a_row() -> int:
     return _failed_in_a_row
 
 
-def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
+def analyze_case(case: dict, api_key: UserKey | None = None,
+                 may_escalate=lambda: True) -> dict:
     """_analyze_case(), keeping count of failures in a row on the server's key."""
     global _failed_in_a_row
     try:
-        opinion = _analyze_case(case, api_key)
+        opinion = _analyze_case(case, api_key, may_escalate)
     except Exception:
         if api_key is None:
             _failed_in_a_row += 1
@@ -845,9 +878,14 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     return opinion
 
 
-def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
+def _analyze_case(case: dict, api_key: UserKey | None = None,
+                  may_escalate=lambda: True) -> dict:
     """Return the AI analyst's read of the case:
     {risk_score, confidence, summary, actions}.
+
+    `may_escalate` is asked right before a second opinion would run and
+    charges it where it must be counted (a guest's daily budget); when it
+    says no, the first answer stands and no second call is made.
 
     `case` is Case.to_dict(), optionally with a "sandbox" list of the
     sandbox results (screenshots included) added by the caller. `api_key`
@@ -906,6 +944,8 @@ def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
         return opinion
     if not should_escalate(opinion, case.get("score")):
         return {**opinion, ESCALATION: {"ran": False}}
+    if not may_escalate():
+        return {**opinion, ESCALATION: {"ran": False, "outcome": "no_budget"}}
     return _escalate(client, second, prompt, opinion)
 
 
@@ -926,21 +966,55 @@ def _escalate(client, model: str, prompt: str, first: dict) -> dict:
     if accepts_effort(model):
         output_config["effort"] = os.environ.get("REPORTIT_AI_ESCALATE_EFFORT", "").strip() or _EFFORT
     seen = {"ran": True, "model": model, "first_score": first["risk_score"]}
+    deadline = _env_number("REPORTIT_AI_ESCALATE_TIMEOUT", _ESCALATE_TIMEOUT_S, 1, API_TIMEOUT_S)
     response = None
     try:
-        response = client.beta.messages.create(
+        response = _within(deadline, client, lambda: client.beta.messages.create(
             model=model,
             max_tokens=MAX_TOKENS,
             output_config=output_config,
             system=_SYSTEM,
             messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
-            timeout=_env_number("REPORTIT_AI_ESCALATE_TIMEOUT", _ESCALATE_TIMEOUT_S, 1, API_TIMEOUT_S),
-        )
+            timeout=deadline,
+        ))
         if response.stop_reason in ("refusal", "max_tokens"):
             raise ValueError("second opinion gave no usable answer")
         second = parse_opinion(_answer_text(response))
+        if not _plain_actions(second):
+            raise ValueError("second opinion's actions are not all text")
     except Exception as e:
         record_usage("escalate", model, started, response, error=e)
         return {**first, ESCALATION: {**seen, "outcome": type(e).__name__}}
     record_usage("escalate", model, started, response)
     return {**second, ESCALATION: {**seen, "outcome": "adopted"}}
+
+
+def _within(seconds: float, client, call):
+    """call() with a hard limit on the total wall time. The SDK's timeout
+    caps each network phase, not the whole request, so the call runs on its
+    own thread and after `seconds` we stop waiting, close the client (which
+    ends its connection) and raise TimeoutError. The client never retries
+    (max_retries=0 in _client)."""
+    result: dict = {}
+    done = threading.Event()
+
+    def run():
+        try:
+            result["value"] = call()
+        except BaseException as e:
+            result["error"] = e
+        finally:
+            done.set()
+
+    threading.Thread(target=run, name="ai-second-opinion", daemon=True).start()
+    if not done.wait(seconds):
+        close = getattr(client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+        raise TimeoutError("second opinion passed its deadline")
+    if "error" in result:
+        raise result["error"]
+    return result["value"]
