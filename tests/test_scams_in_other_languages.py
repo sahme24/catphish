@@ -405,3 +405,95 @@ def test_long_odd_text_is_read_quickly(odd):
     for _ in range(5):
         story(odd * 2000)
     assert time.process_time() - started < 1
+
+
+# Honest parcel notices that say there is nothing to pay, or that it is paid already.
+SHOP = "https://tiendaroja.example/p/4471"
+PAID_PARCEL_TEXTS = {
+ "es": [
+  "Su pedido está retenido en aduana. Los gastos de envío ya están pagados, no tiene que pagar nada. Confirme la entrega en " + SHOP,
+  "Tu paquete está en espera de entrega. No se requiere ningún pago, ya está pagado. Sigue tu envío: " + SHOP,
+ ],
+ "pt": [
+  "A sua encomenda está retida na alfândega. A taxa já está paga, sem pagamento adicional. Confirme a entrega em " + SHOP,
+  "Sua encomenda aguarda entrega. Não é necessário pagamento, a taxa já foi paga. Acompanhe: " + SHOP,
+ ],
+ "de": [
+  "Ihr Paket wartet auf Zustellung. Keine Zahlung erforderlich, die Gebühr ist bereits bezahlt. Sendungsverfolgung: " + SHOP,
+  "Ihre Sendung liegt beim Zoll. Die Zollgebühr wurde bereits bezahlt, Sie müssen nichts zahlen. Bestätigen Sie die Zustellung: " + SHOP,
+ ],
+ "tr": [
+  "Kargonuz teslimat için bekletiliyor. Ödeme gerekmez, gümrük ücreti ödendi. Takip için tıklayın: " + SHOP,
+  "Kargonuz beklemede. Ödeme gerekmiyor, ücret ödendi. Teslimatı onaylamak için tıklayın: " + SHOP,
+ ],
+ "fr": [
+  "Votre colis est retenu à la douane. Les frais de douane sont déjà payés, aucun paiement requis. Cliquez pour le suivi : " + SHOP,
+  "Votre colis est en attente de livraison. Aucun paiement requis, les frais sont déjà payés. Suivi : " + SHOP,
+ ],
+}
+PAID_PARCEL_EMAILS = {
+ "es": mail("Tienda Roja <pedidos@tiendaroja.es>", "Tu paquete",
+            "Hola,\n\ntu paquete está retenido en aduana. Los gastos de aduana ya están pagados, no se requiere ningún pago. "
+            "Confirme la entrega aquí: " + SHOP + "\n\nTienda Roja"),
+ "pt": mail("Loja Vermelha <pedidos@lojavermelha.com.br>", "Sua encomenda",
+            "Olá,\n\nsua encomenda está retida na alfândega. A taxa já foi paga, não é necessário pagamento. Confirme a entrega: "
+            + SHOP + "\n\nLoja Vermelha"),
+ "de": mail("Shop Rot <versand@shop-rot.de>", "Ihr Paket",
+            "Hallo,\n\nIhr Paket liegt beim Zoll. Die Zollgebühr ist bereits bezahlt, keine Zahlung erforderlich. "
+            "Bestätigen Sie die Zustellung: " + SHOP + "\n\nShop Rot"),
+ "tr": mail("Kırmızı Mağaza <siparis@kirmizimagaza.com.tr>", "Kargonuz",
+            "Merhaba,\n\nkargonuz gümrükte bekletiliyor. Gümrük ücreti ödendi, ödeme gerekmez. Teslimatı onaylamak için tıklayın: "
+            + SHOP + "\n\nKırmızı Mağaza"),
+ "fr": mail("Boutique Rouge <commandes@boutiquerouge.ca>", "Votre colis",
+            "Bonjour,\n\nvotre colis est retenu à la douane. Les frais de douane sont déjà payés, aucun paiement requis. "
+            "Cliquez pour confirmer la livraison : " + SHOP + "\n\nBoutique Rouge"),
+}
+
+
+@pytest.mark.parametrize("lang, text", [(lang, text) for lang, texts in PAID_PARCEL_TEXTS.items() for text in texts])
+def test_a_parcel_with_nothing_to_pay_tells_no_story(lang, text):
+    assert story(text) is None
+    assert abroad_findings(text, True) == []
+    if lang != "fr":  # French texts are read first by the French check.
+        case = scan_sms(text, offline=True)
+        assert case.score < SUSPICIOUS_AT, (case.score, titles(case))
+
+
+@pytest.mark.parametrize("lang", sorted(PAID_PARCEL_EMAILS))
+def test_a_parcel_email_with_nothing_to_pay_stays_clean(lang):
+    case = scan(PAID_PARCEL_EMAILS[lang], offline=True)
+    assert case.score < SUSPICIOUS_AT, (case.score, titles(case))
+
+
+@pytest.mark.parametrize("text", [
+    "Ihr Paket wartet auf Zustellung. Die Zollgebühr wurde noch nicht bezahlt. Bitte zahlen Sie hier: " + LINK,
+    "Gümrük vergisi ödenmediği için gönderiniz bekletiliyor. 29,90 TL ödeme yapın: " + LINK,
+    "Kargonuz bekletiliyor, ödenmemiş gümrük ücreti var. Ödemek için tıklayın: " + LINK,
+])
+def test_a_parcel_still_unpaid_is_still_a_story(text):
+    assert story(text) and abroad_findings(text, True)
+
+
+# Turkish bank advice with no link: "never share your card details".
+TURKISH_ADVICE = [
+    "Kart bilgilerinizi kimseyle paylaşmayın.",
+    "Kart bilgilerinizi, şifrenizi ve SMS ile gelen kodu kimseyle paylaşmayın. Bankamız bunları asla sormaz.",
+    "Güvenliğiniz için kart numaranızı, son kullanma tarihi ve CVV kodunu kimseyle paylaşmayınız.",
+    "Dolandırıcılara dikkat: kart bilgilerinizi ve şifrenizi telefonda, SMS ile veya e-postada kimseye vermeyin.",
+    "Sayın müşterimiz, şüpheli işlem bildiren mesajlara itibar etmeyin. Kart bilgilerinizi ve doğrulama kodunu kimseyle paylaşmayın.",
+    "Bankamız sizden asla kart bilgilerinizi istemez. Kart bilgilerinizi kimseyle paylaşmayın.",
+]
+
+
+@pytest.mark.parametrize("text", TURKISH_ADVICE)
+def test_turkish_bank_advice_asks_for_nothing(text):
+    _, findings, matched = content_findings(text, "tr", kind="sms")
+    assert matched == [] and not [f for f in findings if f.severity == "warn"], matched
+    case = scan_sms(text, offline=True)
+    assert case.score == 0, (case.score, titles(case))
+
+
+def test_turkish_advice_next_to_a_real_ask_still_warns():
+    text = "Kart bilgilerinizi kimseyle paylaşmayın. Hesabınız bloke edildi, kart bilgilerinizi girin: " + LINK
+    assert "kart bilgilerinizi" in content_findings(text, "tr", kind="sms")[2]
+    assert scan_sms(text, offline=True).score >= SUSPICIOUS_AT

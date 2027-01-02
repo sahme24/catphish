@@ -186,12 +186,38 @@ _STORIES: dict[str, dict[str, tuple[re.Pattern, re.Pattern, re.Pattern]]] = {
     },
 }
 
-# "We will never ask for your password": advice, in a sentence of its own.
+# "We will never ask for your password" and "don't share your card details with anyone": advice, in a sentence of its own.
 _NEVER = {
     "es": _any(r"\b(?:nunca|jamas)\b"), "pt": _any(r"\b(?:nunca|jamais)\b"), "de": _any(r"\b(?:niemals|nie)\b"),
-    "tr": _any(r"\b(?:asla|hicbir zaman)\b"), "fr": _any(r"\bjamais\b"),
+    "tr": _any(r"\b(?:asla|hicbir zaman|itibar etme\w*|istemez|sormaz|talep etmez)\b",
+               r"\b(?:paylas|ver|soyle|ilet|gir|gonder|tikla|cevap ver|yanitla)(?:mayin|meyin|mayiniz|meyiniz|mamalisiniz|memelisiniz)\b"),
+    "fr": _any(r"\bjamais\b"),
 }
 _SENTENCE_END = re.compile(r"(?<=[.!?]) |\n")
+
+
+def without_advice(folded: str, code: str) -> str:
+    """The folded text without its sentences of advice, as in "never share your card details"."""
+    never = _NEVER[code]
+    return " ".join(part for part in _SENTENCE_END.split(folded) if not never.search(part))
+
+
+# "Nothing to pay", "already paid": a parcel notice that asks for no money.
+_PAID = {
+    "es": _any(r"\bya (?:\w+ ){0,2}(?:pagad|abonad)[ao]s?\b", r"\b(?:esta|estan) (?:pagad|abonad)[ao]s?\b",
+               r"\bno (?:se )?(?:requiere|necesita|hace falta|hay que|tiene que|tienes que|debe|debes) (?:\w+ ){0,2}(?:pago|pagar|abonar)\b",
+               r"\b(?:sin|ningun) (?:\w+ )?pago\b", r"\bnada (?:que|por) pagar\b"),
+    "pt": _any(r"\bja (?:\w+ ){0,2}(?:pag[ao]s?|quitad[ao]s?)\b", r"\b(?:esta|estao|foi|foram) pag[ao]s?\b",
+               r"\bnao (?:e |sera )?(?:necessario|preciso|precisa|tem que|tera que) (?:\w+ ){0,2}(?:pagamento|pagar)\b",
+               r"\b(?:sem|nenhum) (?:\w+ )?pagamento\b", r"\bnada a pagar\b"),
+    "de": _any(r"\bkeine (?:\w+ )?(?:zahlung|gebuhr\w*)\b", r"\b(?:bereits|schon) (?:\w+ )?(?:bezahlt|beglichen|entrichtet|gezahlt)\b",
+               r"\b(?:ist|sind|wurde|wurden) (?:bezahlt|beglichen|entrichtet)\b", r"\bnichts (?:zu )?(?:zahlen|bezahlen)\b"),
+    "tr": _any(r"\bodendi\b", r"\bodenmis(?:tir)?\b", r"\bodemeniz? alin\w*", r"\btahsil edil(?:di|mistir)\b",
+               r"\bodeme (?:\w+ )?(?:gerekmez|gerekmiyor|gerekmemektedir)\b", r"\bodeme yapmaniza gerek\w*"),
+    "fr": _any(r"\baucun (?:\w+ )?(?:paiement|frais)\b", r"\brien a (?:payer|regler)\b",
+               r"\bdeja (?:\w+ )?(?:payee?s?|reglee?s?|acquittee?s?)\b",
+               r"\b(?:est|sont|ont ete|a ete) (?:payee?s?|reglee?s?|acquittee?s?)\b"),
+}
 
 NOTES = {
     "cut": ("Threat to cut you off",
@@ -225,9 +251,11 @@ def story(text: str) -> tuple[str, str] | None:
     code = language(text, folded)
     if not code:
         return None
-    never = _NEVER[code]
-    folded = " ".join(part for part in _SENTENCE_END.split(folded) if not never.search(part))
+    folded = without_advice(folded, code)
+    paid = bool(_PAID[code].search(folded))
     for name, (about, trouble, ask) in _STORIES[code].items():
+        if name == "parcel" and paid:
+            continue
         if _near(about, trouble, folded) and _near(about, ask, folded):
             return name, code
     return None
@@ -246,7 +274,6 @@ def abroad_findings(text: str, sent: bool) -> list[Finding]:
 
 
 # Who it says it is, next to where it came from.
-# Words that make up a name for a scam site: "bbva-avisos-clientes.com", "correos-aduana-es.com".
 _BAIT = frozenset("""
 seguridad seguranca guvenlik sicherheit securite security secure avisos aviso alerta alertas alerte alert clientes cliente
 client clients kunden kunde kundenservice musteri service servicio servicios servico servicos destek support soporte suporte
@@ -267,15 +294,12 @@ _NAME_PART = re.compile(r"[a-z]+")
 
 
 def posing_sender(shown: str, domain: str) -> bool:
-    """True when the sender's address borrows the name it shows and adds scam words to it, as in
-    "BBVA <seguridad@bbva-avisos-clientes.com>", or when a tax office writes from outside its
-    government's addresses."""
+    """True when the address doesn't look like the sender's own."""
     name, domain = plain(shown), domain.lower().rstrip(".")
     for office, sites in _OFFICES:
         if office.search(name):
             return not any(domain == site or domain.endswith("." + site) for site in sites)
     labels = domain.split(".")
-    # The name comes before the ending: "ctt-alfandega-pt" in ctt-alfandega-pt.com.
     parts = {part.rstrip("0123456789") for label in labels[:-1] for part in label.split("-")} - {""}
     if len(parts) < 2:
         return False

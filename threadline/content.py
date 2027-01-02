@@ -23,7 +23,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-from .abroad import plain
+from .abroad import plain, without_advice
 from .models import INFO, WARN, Finding
 from .urlscan import URL_RE
 
@@ -302,7 +302,8 @@ def content_findings(text: str, lang: str | None = None,
 
     pats = _patterns(lang)
     # Turkish phrases are written without accents, so they also match a text typed without them.
-    folded = plain(text) if lang == "tr" else text.casefold()
+    # Advice such as "never share your card details" asks for nothing.
+    folded = without_advice(plain(text), "tr") if lang == "tr" else text.casefold()
     findings: list[Finding] = []
     matched: list[str] = []
     lang_note = "" if lang == "en" else f" ({_LANG_NAMES[lang]} patterns)"
