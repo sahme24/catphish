@@ -78,6 +78,21 @@ def _instructions():
     return hashlib.sha256(json.dumps(rules).encode()).hexdigest()[:16]
 
 
+def _sms_instructions():
+    """The same for texts, which get extra rules (ai._SMS_RULES)."""
+    rules = [ai.system_prompt({"kind": "sms"}), ai._SCHEMA, ai.MAX_REDUCTION, excerpt.OPENING,
+             excerpt.PASSAGE, MALICIOUS_AT, SUSPICIOUS_AT]
+    return hashlib.sha256(json.dumps(rules).encode()).hexdigest()[:16]
+
+
+def test_the_text_message_instructions_were_practice_tested():
+    tested = json.loads(AI_REVIEW.read_text(encoding="utf-8"))
+    assert tested.get("sms_instructions") == _sms_instructions(), (
+        "The AI's instructions for texts changed. Run the practice test in tools/evals on the "
+        f"texts, then put the new fingerprint ({_sms_instructions()}) and its result in "
+        "tests/gate/ai_review.json as sms_instructions.")
+
+
 def test_the_ai_instructions_were_practice_tested():
     tested = json.loads(AI_REVIEW.read_text(encoding="utf-8"))
     assert tested["instructions"] == _instructions(), (

@@ -203,6 +203,55 @@ family (a relative in trouble on a new number), crypto (crypto or
 investment), or other. This only chooses which fixed safety plan is
 shown; it never changes the score."""
 
+# Added after _SYSTEM for text messages only (system_prompt). Emails get
+# _SYSTEM unchanged, so the email results in docs/benchmark.md stay valid.
+# On real texts the AI review flagged 41 of 105 genuine ones, mostly bank
+# alerts and debt or payment reminders: these rules say what makes a text
+# like that genuine, and which signs still make it a scam.
+_SMS_RULES = """
+
+This message is a text (SMS). Extra rules for texts:
+- A text can't show who sent it. A hidden or unknown number, a short code,
+  "Reply STOP to opt out" and a terse, urgent tone are normal for real
+  alerts and say nothing either way. Judge what the text asks for and where
+  its links go.
+- One red flag below is enough, however calm or official the rest is.
+  Score 45 or more when a text:
+  - links to a site that isn't the claimed company's own long-established
+    domain (a lookalike, a random or new domain, a link shortener, an
+    unusual ending like .top or .xyz) about an account, payment, fee, refund, prize or parcel;
+  - asks for a password, PIN, full card number, security answers or a
+    one-time code, by reply, link or phone, or says someone will call and
+    ask for the code;
+  - asks for payment by gift card, crypto, wire or e-Transfer to a person,
+    or a small fee to release or redeliver a parcel;
+  - claims an unpaid toll, parking fine, tax bill or refund with a link;
+  - is a relative or friend on a new number asking for money;
+  - offers paid work for easy online tasks (liking videos, rating apps,
+    "earn daily"), or moves the chat to WhatsApp or Telegram for money;
+  - threatens arrest, lawsuit or account closure within hours unless the
+    reader pays or clicks.
+- With none of those, these are genuine and score under 20, even though
+  they mention money, a card or an account:
+  - a bank or card fraud alert that asks only for a reply (YES/NO, 1/2) to
+    confirm a purchase, or says to call the number on the card or open the
+    official app;
+  - a one-time code the person asked for, usually with "never share this
+    code";
+  - account notices: a balance, deposit, payment received or due, low
+    funds, a card on its way, an appointment or an order update;
+  - a payment or debt reminder from a lender, utility, phone company or
+    collection agency, even a firm one ("your account is past due"), that
+    says to pay through the company's own site, app or account, or to call
+    them, and asks for no code, password or card number by text.
+  When such a text gives a phone number, add a short tip in the actions
+  to call the number on the card or the company's own site instead.
+- Score 20 to 44 when a text says an account is locked, suspended or was
+  charged and the only way to fix it is a number given in the text itself.
+  Real banks say to use the number on the card or in the app.
+- Don't raise a genuine looking text because a scammer could copy it:
+  score what it actually asks for."""
+
 # risk_score becomes the case's score. Structured outputs guarantee the
 # shape; the 0-100 range is checked in code (parse_opinion) because a
 # schema can't be relied on to enforce numeric bounds.
@@ -767,6 +816,15 @@ def should_skip_ai(case: dict) -> bool:
     return _skip_obvious_enabled() and select_tier(case) == "fast"
 
 
+def system_prompt(case: dict) -> str:
+    """The instructions for this case: _SYSTEM for email, with the text
+    message rules added for a text. Read at call time, so a test or eval
+    that swaps _SYSTEM changes both."""
+    if type(case) is dict and case.get("kind") == "sms":
+        return _SYSTEM + _SMS_RULES
+    return _SYSTEM
+
+
 def review_prompt(case: dict) -> str:
     """The user message analyze_case sends for this case."""
     return "Review this scan and give your risk score:\n\n" + case_brief(case)
@@ -810,11 +868,12 @@ def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     """
     tier = select_tier(case)
     prompt = review_prompt(case)
+    system = system_prompt(case)
     started = time.monotonic()
     if api_key is not None and not api_key.is_claude:
         provider = openrouter if api_key.is_openrouter else direct_ai
         try:
-            answer = provider.complete(api_key, _SYSTEM, prompt, _SCHEMA)
+            answer = provider.complete(api_key, system, prompt, _SCHEMA)
         except Exception as e:
             record_usage("review", str(api_key.model), started, error=e, own_key=True)
             raise
@@ -838,7 +897,7 @@ def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
             max_tokens=MAX_TOKENS,
             **refusal_backup(model, fallback),
             output_config=output_config,
-            system=_SYSTEM,
+            system=system,
             messages=[{"role": "user", "content": content}],
         )
     except Exception as e:

@@ -46,6 +46,12 @@ _CHARS_PER_TOKEN = 3.2
 _GUESSED_OUTPUT = {"low": 500, "medium": 900, "high": 1800, "xhigh": 4000, "max": 8000}
 
 
+def _longest_system() -> str:
+    """The longer of the email and text instructions, so a cost limit
+    holds for either channel."""
+    return max(ai.system_prompt({"kind": "email"}), ai.system_prompt({"kind": "sms"}), key=len)
+
+
 class RunError(Exception):
     """The run can't start or had to stop. Safe to print."""
 
@@ -93,7 +99,7 @@ class Target:
         byte, so the request's size in bytes is an upper limit on its input
         tokens. Output is the request's own limit. A refusal can bill both
         the model and its backup, and the backup may read what came first."""
-        sent = ai._SYSTEM + prompt + json.dumps(ai._SCHEMA)
+        sent = _longest_system() + prompt + json.dumps(ai._SCHEMA)
         size = len(sent.encode("utf-8")) + _EXTRA_INPUT
         total = 0.0
         for number, name in enumerate(self.attempts()):
@@ -101,7 +107,7 @@ class Target:
         return total
 
     def likely_cost(self, prompt: str, tier: str, output: int | None = None) -> float:
-        size = len(ai._SYSTEM + prompt + json.dumps(ai._SCHEMA)) / _CHARS_PER_TOKEN
+        size = len(_longest_system() + prompt + json.dumps(ai._SCHEMA)) / _CHARS_PER_TOKEN
         effort = "low" if tier == "fast" and not self.openrouter else self.effort
         return ai.call_cost(self.model, math.ceil(size), output or _GUESSED_OUTPUT[effort])
 
@@ -238,7 +244,8 @@ def prepare(samples: list[Sample]) -> list[Prepared]:
 def config_for(target: Target, split: str) -> dict:
     """Everything outside the message that can change an answer."""
     rules = [ai._SYSTEM, ai._SCHEMA, target.attempts(), target.max_output,
-             ai.MAX_REDUCTION, MALICIOUS_AT, SUSPICIOUS_AT, sorted(ai.HARD_EVIDENCE)]
+             ai.MAX_REDUCTION, MALICIOUS_AT, SUSPICIOUS_AT, sorted(ai.HARD_EVIDENCE),
+             ai._SMS_RULES]
     config = {"model": target.model, "effort": target.effort, "split": split,
               "prompt_sha": hashlib.sha256(json.dumps(rules).encode()).hexdigest()}
     config["fingerprint"] = hashlib.sha256(
