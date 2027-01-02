@@ -65,7 +65,9 @@ def test_every_number_at_the_top_is_in_the_january_report():
     january = _between(REPORT, "## January 2027", "## What we tested")
     scale, recent = (" ".join(_words(part).split()) for part in _hero())
     found = [n.rstrip(",.") for n in NUMBER.findall(scale + " " + recent) if not YEAR.fullmatch(n.rstrip(",."))]
-    assert sorted({n for n in found if n not in january}) == ["494"]    # the cat's own count, from December
+    assert sorted({n for n in found if n not in january}) == ["494", "69.8%", "97.2%"]    # the cat's count and rates, from December
+    december = _between(REPORT, "## Results: with the AI review", "## What each part adds")
+    assert "69.8% (345 of 494" in december and "97.2% (480 of 494" in december
     assert "The cat's 494 emails" in scale
     assert "more than 770,000 distinct messages and links" in january and "more than 1.76 million times in all" in january
     for count, words in (("462,728", "recent and made-up links"), ("129,616", "public texts, real and AI-written"),
@@ -79,7 +81,11 @@ def test_the_top_keeps_crash_tests_and_rates_apart():
     scale, recent = (" ".join(_words(part).split()) for part in _hero())
     assert "crash test" in scale and "0 crashes" in scale and "%" not in scale
     assert "Offline checks alone, no AI review" in scale
-    assert "offline checks alone, with no AI review" in recent and "can't be set beside the cat's" in recent
+    assert "Offline rules only · AI review off" in recent
+    assert ("These numbers are offline checks alone: AI review, SpamAssassin, saved scam lists, and the link sandbox were all "
+            "turned off. The live site runs AI review on top (in December's test above, AI review lifted phishing catch rate "
+            "from 69.8% to 97.2%).") in recent
+    assert recent.index("Offline rules only") < recent.index("15,120") < recent.index("67.7%")
     assert "weak spot" in recent
     assert '<a class="more" href="#january-2027">' in _hero()[1]
     assert PAGE.count('id="january-2027"') == 1
