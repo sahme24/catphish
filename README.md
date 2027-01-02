@@ -80,7 +80,7 @@ Checks alone, on recent messages (1 January 2027, no AI review):
 | Phishing emails in other languages | **23.5%** caught (42 of 179) |
 | Ordinary mailing list emails, 2025 and 2026 | **3.5%** wrongly flagged (455 of 13,184) |
 
-Scams in other languages are where the checks alone do worst. We also ran more than 770,000 distinct messages and links through the checks, with 0 crashes. The [January 2027 results](./docs/benchmark.md#january-2027-recent-messages-checks-alone) have the rest.
+Scams in other languages are where the checks alone do worst. We also checked more than 770,000 distinct messages and links offline, without sending any of them to an AI company. The [January 2027 results](./docs/benchmark.md#january-2027-recent-messages-checks-alone) have the rest.
 
 **Read the research paper: [How we learned to trust CatPhish AI](https://catphishai.com/research).** It shows what CatPhish catches, what it misses, and how we tested it, in charts.
 
