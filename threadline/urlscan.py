@@ -48,7 +48,7 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "fedex": ("fedex.com",),
     "dhl": ("dhl.com", "dhl.ca"),
     "ups": ("ups.com",),
-    "canadapost": ("canadapost.ca", "canadapost-postescanada.ca"),
+    "canadapost": ("canadapost.ca", "canadapost-postescanada.ca", "postescanada.ca", "postescanada-canadapost.ca"),
     "cra": ("canada.ca", "cra-arc.gc.ca"),
     "chase": ("chase.com",),
     "wellsfargo": ("wellsfargo.com",),

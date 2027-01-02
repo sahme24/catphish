@@ -20,6 +20,9 @@ from fastapi.testclient import TestClient
 import app as app_module
 from threadline import admission, db, open_link, scanner
 
+# Another file may have started the app first, on the database it had then: give the one named above its tables too.
+db.init_db()
+
 SMS = {"kind": "sms", "raw": "Can we meet at the library at four?"}
 MAIL = "From: Sam <sam@example.org>\nSubject: Library\n\nSee you at four."
 IMAGE = {"file": ("note.png", b"\x89PNG\r\n\x1a\n" + bytes(32), "image/png")}

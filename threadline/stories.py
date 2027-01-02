@@ -16,6 +16,9 @@ from __future__ import annotations
 import re
 from itertools import islice
 
+from .abroad import NOTES as _ABROAD_NOTES
+from .abroad import posing_sender
+from .abroad import story as abroad_story
 from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
@@ -1941,10 +1944,17 @@ def _scam_story(email: ParsedEmail, hosts: list[str], posing: bool, doubted: boo
     sure = posing or doubted or office
     proven = email.dmarc == "pass" or bool(own) and any(
         _registered_domain(d) == own[0] for d in email.proven_domains)
-    if proven and not sure:
+    # Only the stories in other languages ask who the sender says it is.
+    borrowed = posing_sender(email.from_display, domain)
+    if proven and not sure and not borrowed:
         return None
     text = _flat(f"{email.subject}\n{email.body_seen}")
-    story = story_findings(text, outside, near=STORY_NEAR)
+    story = story_findings(text, outside, near=STORY_NEAR) if sure or not proven else []
+    if not story and (told := abroad_story(text)):
+        # The same stories in Spanish, Portuguese, German, Turkish or French.
+        title, said, _ = _ABROAD_NOTES[told[0]]
+        story = [Finding(WARN, title, said, category="content")]
+        sure = sure or borrowed
     if not story:
         return None
     detail = story[0].detail.replace("Scam texts often", "Scam emails often")

@@ -3,7 +3,7 @@
 Scores message text on urgency language, requests for credentials/identity,
 authority impersonation phrasing, and formatting anomalies typical of
 translated scam templates, in English, French, Spanish, Portuguese, Italian,
-German, Arabic, Russian, Hindi and Chinese. Messages in any other language
+German, Turkish, Arabic, Russian, Hindi and Chinese. Messages in any other language
 are reported as not covered instead of being checked against English.
 
 This module is the swap point for a future trained classifier: callers
@@ -23,15 +23,16 @@ import re
 from functools import cache
 from pathlib import Path
 
+from .abroad import plain, without_advice
 from .models import INFO, WARN, Finding
 from .urlscan import URL_RE
 
 _PATTERN_DIR = Path(__file__).parent / "patterns"
 
-LANGUAGES = ("en", "fr", "es", "pt", "it", "de", "ar", "ru", "hi", "zh")
+LANGUAGES = ("en", "fr", "es", "pt", "it", "de", "tr", "ar", "ru", "hi", "zh")
 _LANG_NAMES = {
     "en": "English", "fr": "French", "es": "Spanish", "pt": "Portuguese",
-    "it": "Italian", "de": "German", "ar": "Arabic", "ru": "Russian",
+    "it": "Italian", "de": "German", "tr": "Turkish", "ar": "Arabic", "ru": "Russian",
     "hi": "Hindi", "zh": "Chinese",
 }
 
@@ -101,6 +102,11 @@ _LATIN_MARKERS = {
     "de": (" sie ", " ihr ", " ihre ", " ihren ", " bitte ", " wurde ",
            " wurden ", " klicken ", " und ", " nicht ", " werden ", " sofort ",
            " zahlung ", " sendung ", " bestätigen ", " haben ", " ist "),
+    # Turkish is often typed without its own letters, so both spellings are here.
+    "tr": (" ve ", " bir ", " bu ", " için ", " icin ", " ile ", " lütfen ", " lutfen ",
+           " sayın ", " sayin ", " hemen ", " olarak ", " tarafından ", " tarafindan ",
+           " nolu ", " hesabınız ", " hesabiniz ", " kargonuz ", " gönderiniz ",
+           " gonderiniz ", " borcunuz ", " adınıza ", " adiniza "),
     "en": (" the ", " your ", " you ", " please ", " with ", " have ",
            " will ", " this ", " that ", " are ", " and ", " our ", " not ",
            " been ", " from ", " could ", " would ", " here ",
@@ -116,7 +122,7 @@ _LATIN_MARKERS = {
 # Ties go to the language listed first. English comes last: its markers are
 # everyday function words that turn up in footers and brand names inside mail
 # that is otherwise written in another language.
-_LATIN_ORDER = ("fr", "es", "pt", "it", "de", "en")
+_LATIN_ORDER = ("fr", "es", "pt", "it", "de", "tr", "en")
 
 # Fewer Latin letters than this is too little text to name a language. Such a
 # message defaults to English rather than being called unknown, which would
@@ -295,7 +301,9 @@ def content_findings(text: str, lang: str | None = None,
         return lang, findings, []
 
     pats = _patterns(lang)
-    folded = text.casefold()
+    # Turkish phrases are written without accents, so they also match a text typed without them.
+    # Advice such as "never share your card details" asks for nothing.
+    folded = without_advice(plain(text), "tr") if lang == "tr" else text.casefold()
     findings: list[Finding] = []
     matched: list[str] = []
     lang_note = "" if lang == "en" else f" ({_LANG_NAMES[lang]} patterns)"
