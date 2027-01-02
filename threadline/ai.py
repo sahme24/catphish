@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import contextvars
 import threading
 import time
 from contextlib import contextmanager
@@ -882,23 +883,29 @@ def failed_in_a_row() -> int:
     return _failed_in_a_row
 
 
+_may_escalate_ctx: contextvars.ContextVar = contextvars.ContextVar("_may_escalate_ctx", default=None)
+
+
 def analyze_case(case: dict, api_key: UserKey | None = None,
-                 may_escalate=lambda: True) -> dict:
+                 may_escalate=None) -> dict:
     """_analyze_case(), keeping count of failures in a row on the server's key."""
     global _failed_in_a_row
+    token = _may_escalate_ctx.set(may_escalate)
     try:
-        opinion = _analyze_case(case, api_key, may_escalate)
+        opinion = _analyze_case(case, api_key)
     except Exception:
         if api_key is None:
             _failed_in_a_row += 1
         raise
+    finally:
+        _may_escalate_ctx.reset(token)
     if api_key is None:
         _failed_in_a_row = 0
     return opinion
 
 
 def _analyze_case(case: dict, api_key: UserKey | None = None,
-                  may_escalate=lambda: True) -> dict:
+                  may_escalate=None) -> dict:
     """Return the AI analyst's read of the case:
     {risk_score, confidence, summary, actions}.
 
@@ -965,7 +972,8 @@ def _analyze_case(case: dict, api_key: UserKey | None = None,
         return {**opinion, ESCALATION: {"ran": False}}
     if _escalate_busy():    # checked first, so a guest's budget is not spent on it
         return _skipped_busy(opinion)
-    if not may_escalate():
+    check_budget = may_escalate if may_escalate is not None else (_may_escalate_ctx.get() or (lambda: True))
+    if not check_budget():
         return {**opinion, ESCALATION: {"ran": False, "outcome": "no_budget"}}
     return _escalate(client, second, prompt, opinion)
 
