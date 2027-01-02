@@ -12,6 +12,7 @@ import re
 from collections.abc import Collection
 
 from . import base_models
+from .abroad import abroad_findings
 from .advice import advice_for
 from .clickfix import message_finding
 from .content import PRESSURE, content_findings
@@ -336,7 +337,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
             french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole) or \
-            classic_findings(text)
+            classic_findings(text) or abroad_findings(text, sent)
         if found:
             return found
     return []

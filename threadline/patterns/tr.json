@@ -1,0 +1,25 @@
+{
+  "_comment": "Turkish scam patterns (banks, PTT and couriers, e-Devlet and tax, icra and lawyer debt threats). Written by a non-native speaker from common phishing and smishing wording: have a native speaker review before relying on them. Turkish texts are often typed without Turkish letters, so the message is matched without accents (see abroad.plain), with dotless and dotted i both read as i. Every phrase must be in small letters without accents: hesabiniz, not hesabınız.",
+  "urgency": [
+    "hesabiniz askiya alin", "hesabiniz bloke", "hesabiniz kapatil", "hesabiniz gecici olarak",
+    "kartiniz bloke", "kartiniz askiya", "supheli islem", "yetkisiz giris", "olagan disi islem",
+    "kimliginizi dogrula", "bilgilerinizi dogrula", "bilgilerinizi guncelle", "24 saat icinde",
+    "48 saat icinde", "son uyari", "son bildirim", "icra takibi baslatil", "haciz islemi",
+    "yasal islem baslatil", "yasal takip baslatil", "dosyaniz icraya"
+  ],
+  "urgency_sms_extra": [
+    "kargonuz teslim edilemedi", "gonderiniz teslim edilemedi", "teslim edilemedi", "gumruk vergisi",
+    "gumruk ucreti", "adres bilgileriniz eksik", "eksik adres", "gonderiniz bekletiliyor",
+    "odenmemis borc", "borcunuz bulunmaktadir", "vergi iadeniz", "iadeniz hazir", "trafik cezaniz",
+    "hemen tiklayin", "linke tiklayin"
+  ],
+  "info_request": [
+    "kart bilgilerinizi", "kart numaranizi", "son kullanma tarihi ve", "cvv", "guvenlik kodunu",
+    "sifrenizi girin", "sifrenizi giriniz", "internet bankaciligi sifre", "tc kimlik numaranizi",
+    "sms ile gelen kodu", "dogrulama kodunu paylas"
+  ],
+  "authority": [
+    "hukuk burosu", "icra dairesi", "e-devlet", "gelir idaresi", "vergi dairesi", "emniyet mudurlugu",
+    "cumhuriyet bassavciligi", "savcilik", "sgk", "ptt kargo", "gumruk mudurlugu"
+  ]
+}
