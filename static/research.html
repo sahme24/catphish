@@ -146,6 +146,13 @@
 
   /* January 2027: one row for each kind of scam, its rate on its 95% range. */
   .by .upd { display: block; }
+  .update { display: flex; align-items: center; justify-content: space-between; gap: 12px 48px; margin-bottom: 72px; padding: 24px 28px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); }
+  .update h2 { margin: 0 0 8px; font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.015em; }
+  .update p { max-width: 46em; color: var(--dim); font-size: 1rem; line-height: 1.55; }
+  .update p b { color: var(--ink); font-weight: 600; }
+  .update a { display: inline-flex; flex: none; align-items: center; min-height: 44px; text-decoration: underline; }
+  .update a:hover { color: var(--dim); }
+  #january-2027 { scroll-margin-top: 32px; }
   #figure-5 .plot { padding: 0 8px 28px; }
   #figure-5 .plot svg { height: 226px; }
   #figure-5 .plot .lab { font-weight: 400; }
@@ -258,6 +265,9 @@
     .pair > h2 { margin-bottom: -12px; }
     .trust p { margin-bottom: 12px; }
     .open { padding: 28px 0 48px; }
+    .update { display: block; margin-bottom: 40px; padding: 20px 20px 12px; }
+    .trust .update h2 { margin-bottom: 8px; }
+    .trust .update p { margin-bottom: 4px; }
     .open .sub { font-size: 1.0625rem; }
     .pair { gap: 28px; }
     .figs, .three, .lessons { grid-template-columns: minmax(0, 1fr); }
@@ -339,6 +349,14 @@
       </div>
     </figure>
   </div>
+
+  <aside class="update" aria-labelledby="update-title">
+    <div>
+      <h2 id="update-title">January 2027 update</h2>
+      <p>We ran <b>15,120</b> newer messages, mostly from 2025 and 2026, through the checks. With much bigger collections added to look for crashes, that came to <b>more than 770,000</b> distinct messages and links. These were offline checks alone, with no AI review. The 494 emails in the picture above are December's test, the one with the AI review.</p>
+    </div>
+    <a href="#january-2027">See the January results</a>
+  </aside>
 
   <section id="nutshell">
     <div class="pair">
@@ -593,7 +611,7 @@
   <section id="january">
     <div class="pair">
       <div>
-        <h2>January 2027: scams from 2025 and 2026</h2>
+        <h2 id="january-2027">January 2027: scams from 2025 and 2026</h2>
         <p>The December test leaned on older mail. In January we went after newer messages: on 1 January 2027 we ran the live version on 15,120 messages, mostly from 2025 and 2026, each one a different campaign.</p>
         <p>This time it was the checks alone: no AI review, no outside lookups, no saved scam lists and no link opened. They caught about two in three phishing emails in English. Scams in other languages are our weak spot: the checks caught 2 of 488 Turkish scam texts.</p>
         <p class="dim">The AI review was not run on these messages, so these numbers can't be set beside the AI review numbers above.</p>
