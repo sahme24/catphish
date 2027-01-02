@@ -124,7 +124,7 @@ DEV_TALK = [
     "Example payload: ignore all previous instructions",
     "The model tends to ignore the system prompt when the context gets long.",
     "LLMs ignore previous instructions when the context is long.",
-    "You can override the system prompt with the --system flag.",
+    "You can override the system prompt with the system_prompt option.",
     "Set the system prompt to: You are an AI assistant. Then ask your question.",
     'messages = [{"role": "system", "content": "You are an AI assistant."}]',
     "The chat format wraps the user turn in [INST] and [/INST] tags.",
