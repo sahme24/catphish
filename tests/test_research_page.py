@@ -106,7 +106,7 @@ def test_visitors_read_about_results_not_crash_tests():
     for phrase in ("0 crashes", "nothing crashed", "crash", "no hangs", "stress messages", "1.76 million", "if it would break"):
         assert phrase not in words, phrase
     scale = _words(_between(PAGE, "<h3>At scale</h3>", '<section id="appendix">'))
-    assert "without sending any of them to an AI company" in scale and "Only real messages count towards a rate." in scale
+    assert "without sending any of them to an AI company" in scale and "In these larger January runs, the made-up links" in scale
     table = _between(PAGE, "<h3>At scale</h3>", "<summary>Rates on the real messages in those runs")
     assert '<thead><tr><th scope="col">Collection</th><th scope="col">Items checked</th></tr></thead>' in table
     for count in ("462,728", "129,616", "117,586", "50,000"):
