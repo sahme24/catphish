@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -123,9 +124,12 @@ def opened(site):  # noqa: F811
         page.add_init_script(f"try {{ localStorage.setItem('catphish-theme', {json.dumps(theme)}); }} catch {{}}")
         page.add_init_script(WATCH)
         page.counts = []
+        page.counts_done = []
         page.broken = []
         page.on("pageerror", lambda error: page.broken.append(str(error)))
         page.on("request", lambda request: page.counts.append(request) if request.url.endswith("/api/warn/count") else None)
+        for done_event in ("requestfinished", "requestfailed"):
+            page.on(done_event, lambda request: page.counts_done.append(request) if request.url.endswith("/api/warn/count") else None)
         if case != "real":
             page.route("**/api/scan", lambda route: route.fulfill(json=case))
         page.goto(base + "/scan", wait_until="networkidle")
@@ -143,6 +147,9 @@ def opened(site):  # noqa: F811
 
 def _steps(page):
     page.wait_for_load_state("networkidle")
+    deadline = time.monotonic() + 3.0
+    while len(page.counts_done) < len(page.counts) and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
     return [json.loads(request.post_data) for request in page.counts]
 
 
