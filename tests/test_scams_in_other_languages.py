@@ -474,6 +474,87 @@ def test_a_parcel_still_unpaid_is_still_a_story(text):
     assert story(text) and abroad_findings(text, True)
 
 
+# Short parcel notices that only say there is no fee, with a link beside them.
+NO_FEE_TEXTS = {
+ "es": "Su paquete está en espera de entrega. No es necesario pagar nada. Siga su envío aquí: " + LINK,
+ "pt": "Sua encomenda aguarda entrega. Sem taxas. Confirme a entrega em " + LINK,
+ "tr": "Kargonuz teslimat için bekletiliyor. Ücret yok. Takip için tıklayın: " + LINK,
+ "de": "Ihr Paket liegt beim Zoll. Keine Gebühren. Bestätigen Sie die Zustellung: " + LINK,
+ "fr": "Votre colis est en attente de livraison. Sans frais. Cliquez pour le suivi : " + LINK,
+}
+NO_FEE_MORE = [
+ "Su paquete está en espera de entrega, sin costo. Siga su envío: " + LINK,
+ "Su pedido está retenido en aduana, sin coste para usted. Confirme la entrega: " + LINK,
+ "Su paquete está en espera. No hay que pagar nada. Confirme la entrega: " + LINK,
+ "Su paquete está en espera de entrega, el envío es gratis. Confirme la entrega: " + LINK,
+ "Sua encomenda está retida na alfândega, sem custos para você. Confirme a entrega: " + LINK,
+ "Sua encomenda aguarda entrega, sem tarifa. Confirme a entrega: " + LINK,
+ "Sua encomenda aguarda entrega. Não é necessário pagar. Confirme a entrega: " + LINK,
+ "Sua encomenda aguarda entrega, nao precisa pagar nada. Confirme a entrega: " + LINK,
+ "Kargonuz teslimat icin bekletiliyor. ucret yok. Takip icin tiklayin: " + LINK,
+ "Kargonuz beklemede, teslimat ücretsiz. Onaylamak için tıklayın: " + LINK,
+ "Kargonuz beklemede, ucretsiz teslimat. Onaylamak icin tiklayin: " + LINK,
+ "Kargonuz beklemede. Ek ücret yok, ödeme gerekmez. Onaylamak için tıklayın: " + LINK,
+ "Kargonuz beklemede. Odeme gerekmez. Onaylamak icin tiklayin: " + LINK,
+ "Ihr Paket wartet auf Zustellung, keine gebuhren. Bestätigen Sie die Zustellung: " + LINK,
+ "Ihr Paket liegt beim Zoll. Es fallen keine Gebühren an. Sendungsverfolgung: " + LINK,
+ "Ihre Sendung wartet auf Zustellung, die Lieferung ist kostenlos. Bestätigen Sie die Zustellung: " + LINK,
+ "Votre colis est en attente de livraison, aucun frais. Suivi : " + LINK,
+ "Votre colis est en attente de livraison, pas de frais. Suivi : " + LINK,
+ "Votre colis est retenu à la douane. Aucun paiement requis. Suivi : " + LINK,
+ "Votre colis est en attente de livraison. Rien à payer. Suivi : " + LINK,
+]
+
+
+@pytest.mark.parametrize("lang", sorted(NO_FEE_TEXTS))
+def test_a_parcel_with_no_fee_tells_no_story(lang):
+    text = NO_FEE_TEXTS[lang]
+    assert language(text, plain(text)) == lang
+    assert story(text) is None
+    assert abroad_findings(text, True) == []
+    case = scan_sms(text, offline=True)
+    assert "Parcel that needs something from you" not in titles(case)
+    if lang != "fr":  # French texts are read first by the French check.
+        assert case.score == 0, (case.score, titles(case))
+
+
+@pytest.mark.parametrize("text", NO_FEE_MORE)
+def test_other_ways_to_say_no_fee_tell_no_story(text):
+    assert story(text) is None
+    assert abroad_findings(text, True) == []
+
+
+def test_a_german_noun_after_keine_is_not_a_new_sentence():
+    # The English sentence finder would read "keine. Gebühren", and the notice would warn.
+    case = scan_sms(NO_FEE_TEXTS["de"], offline=True)
+    assert case.score == 0, (case.score, titles(case))
+
+
+@pytest.mark.parametrize("text", [
+    "Ihr Paket wartet auf Zustellung. Die Zollgebühr wurde noch nicht bezahlt. Bitte zahlen Sie: " + LINK,
+    "Kargonuz bekletiliyor, ödenmemiş gümrük ücreti var. Ödeme yapın: " + LINK,
+    "Votre colis est retenu à la douane, frais impayés. Payez les frais ici : " + LINK,
+    "Su paquete está retenido en aduana, pago pendiente de la tasa. Pague aquí: " + LINK,
+    "Sua encomenda está retida na alfândega, taxa pendente. Pague a taxa: " + LINK,
+])
+def test_an_unpaid_fee_with_a_link_still_warns(text):
+    assert abroad_findings(text, True)
+    assert scan_sms(text, offline=True).score >= SUSPICIOUS_AT
+
+
+@pytest.mark.parametrize("text", [
+    "No es necesario pagar nada por el envío. Su paquete está retenido en aduana, pague la tasa de 1,99 € aquí: " + LINK,
+    "Sem taxas de envio. Sua encomenda está retida na alfândega, pague 9,90 R$ aqui: " + LINK,
+    "Keine Gebühren für den Versand. Ihr Paket liegt beim Zoll, bitte zahlen Sie 1,99 € Zollgebühr: " + LINK,
+    "Kargo ücreti yok. Kargonuz gümrükte bekletiliyor, lütfen 29,90 TL gümrük ücretini ödeyin: " + LINK,
+    "Ihr Paket wartet auf Zustellung, keine Gebühren. Geben Sie Ihre Kreditkarte zur Bestätigung ein: " + LINK,
+    "Su paquete está en espera, sin costo. Confirme la entrega con los datos de su tarjeta: " + LINK,
+])
+def test_no_fee_beside_a_real_demand_still_tells_the_story(text):
+    assert story(text) and story(text)[0] == "parcel"
+    assert abroad_findings(text, True)
+
+
 # Turkish bank advice with no link: "never share your card details".
 TURKISH_ADVICE = [
     "Kart bilgilerinizi kimseyle paylaşmayın.",

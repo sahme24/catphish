@@ -334,10 +334,12 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         read = as_told(piece, sites, official, own, whole)
         # An official site next to it proves nothing when the text asks you to call, reply or pay.
         _, sent = read or ("", False)
+        # The sentence finder reads English: it ends a sentence before every German noun, so the
+        # other languages are read as they were written.
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
             french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole) or \
-            classic_findings(text) or abroad_findings(text, sent)
+            classic_findings(text) or abroad_findings(piece, sent)
         if found:
             return found
     return []

@@ -202,21 +202,38 @@ def without_advice(folded: str, code: str) -> str:
     return " ".join(part for part in _SENTENCE_END.split(folded) if not never.search(part))
 
 
-# "Nothing to pay", "already paid": a parcel notice that asks for no money.
+# "Nothing to pay", "already paid", "no fees": a parcel notice that asks for no money.
 _PAID = {
     "es": _any(r"\bya (?:\w+ ){0,2}(?:pagad|abonad)[ao]s?\b", r"\b(?:esta|estan) (?:pagad|abonad)[ao]s?\b",
-               r"\bno (?:se )?(?:requiere|necesita|hace falta|hay que|tiene que|tienes que|debe|debes) (?:\w+ ){0,2}(?:pago|pagar|abonar)\b",
-               r"\b(?:sin|ningun) (?:\w+ )?pago\b", r"\bnada (?:que|por) pagar\b"),
+               r"\bno (?:se )?(?:requiere|necesita|hace falta|hay que|tiene que|tienes que|debe|debes|es necesario|es preciso) "
+               r"(?:\w+ ){0,2}(?:pago|pagar|abonar)\b",
+               r"\b(?:sin|ningun) (?:\w+ )?(?:pago|costo|coste|cargo|gastos|tasas?)\b", r"\bnada (?:que|por) pagar\b",
+               r"\bgratis\b", r"\bgratuit[ao]s?\b"),
     "pt": _any(r"\bja (?:\w+ ){0,2}(?:pag[ao]s?|quitad[ao]s?)\b", r"\b(?:esta|estao|foi|foram) pag[ao]s?\b",
                r"\bnao (?:e |sera )?(?:necessario|preciso|precisa|tem que|tera que) (?:\w+ ){0,2}(?:pagamento|pagar)\b",
-               r"\b(?:sem|nenhum) (?:\w+ )?pagamento\b", r"\bnada a pagar\b"),
-    "de": _any(r"\bkeine (?:\w+ )?(?:zahlung|gebuhr\w*)\b", r"\b(?:bereits|schon) (?:\w+ )?(?:bezahlt|beglichen|entrichtet|gezahlt)\b",
-               r"\b(?:ist|sind|wurde|wurden) (?:bezahlt|beglichen|entrichtet)\b", r"\bnichts (?:zu )?(?:zahlen|bezahlen)\b"),
+               r"\b(?:sem|nenhum|nenhuma) (?:\w+ )?(?:pagamento|taxas?|custos?|tarifas?|cobrancas?)\b", r"\bnada a pagar\b",
+               r"\bgratis\b", r"\bgratuit[ao]s?\b"),
+    "de": _any(r"\bkeine (?:\w+ )?(?:zahlung|gebuhr\w*|kosten)\b", r"\b(?:bereits|schon) (?:\w+ )?(?:bezahlt|beglichen|entrichtet|gezahlt)\b",
+               r"\b(?:ist|sind|wurde|wurden) (?:bezahlt|beglichen|entrichtet)\b", r"\bnichts (?:zu )?(?:zahlen|bezahlen)\b",
+               r"\b(?:kostenlos|kostenfrei|gebuhrenfrei)\b"),
     "tr": _any(r"\bodendi\b", r"\bodenmis(?:tir)?\b", r"\bodemeniz? alin\w*", r"\btahsil edil(?:di|mistir)\b",
-               r"\bodeme (?:\w+ )?(?:gerekmez|gerekmiyor|gerekmemektedir)\b", r"\bodeme yapmaniza gerek\w*"),
-    "fr": _any(r"\baucun (?:\w+ )?(?:paiement|frais)\b", r"\brien a (?:payer|regler)\b",
+               r"\bodeme (?:\w+ )?(?:gerekmez|gerekmiyor|gerekmemektedir)\b", r"\bodeme yapmaniza gerek\w*",
+               r"\bucret(?:i)? (?:yok|yoktur|alinmaz|alinmayacak\w*)\b", r"\bucretsiz\w*"),
+    "fr": _any(r"\baucuns? (?:\w+ )?(?:paiement|frais)\b", r"\b(?:sans|pas de) (?:\w+ )?frais\b", r"\brien a (?:payer|regler)\b",
                r"\bdeja (?:\w+ )?(?:payee?s?|reglee?s?|acquittee?s?)\b",
-               r"\b(?:est|sont|ont ete|a ete) (?:payee?s?|reglee?s?|acquittee?s?)\b"),
+               r"\b(?:est|sont|ont ete|a ete) (?:payee?s?|reglee?s?|acquittee?s?)\b", r"\bgratuit\w*"),
+}
+# "Pay 1.99 here", "enter your card details": with one of these, "nothing to pay" elsewhere in it counts for nothing.
+_DEMAND = {
+    "es": _any(r"(?<!no )\b(?:pague|abone)\b(?! nada)", r"\b(?:realice|efectue|haga) (?:el|su) pago\b",
+               r"\bdatos de (?:su |tu )?tarjeta\b", r"\bnumero de (?:su |tu )?tarjeta\b"),
+    "pt": _any(r"(?<!nao )\bpague\b(?! nada)", r"\b(?:efetue|realize|faca) o pagamento\b",
+               r"\bdados do (?:seu )?cartao\b", r"\bnumero do (?:seu )?cartao\b"),
+    "de": _any(r"\b(?:zahlen|bezahlen|begleichen|uberweisen) sie\b(?! nichts)", r"\bbitte (?:zahlen|bezahlen|begleichen|uberweisen)\b(?! sie nichts)",
+               r"\bkartendaten\b", r"\bkreditkart\w*"),
+    "tr": _any(r"\b(?:odeyin|odeyiniz|odemek icin|odeme yapin|odeme yapiniz|odemenizi yapin\w*)\b", r"\bkart bilgi\w*"),
+    "fr": _any(r"\b(?:payez|reglez)\b(?! (?:rien|pas))", r"\bveuillez (?:payer|regler)\b",
+               r"\b(?:effectuez (?:le |votre )?|procedez au )paiement\b", r"\b(?:carte bancaire|coordonnees bancaires)\b"),
 }
 
 NOTES = {
@@ -252,7 +269,7 @@ def story(text: str) -> tuple[str, str] | None:
     if not code:
         return None
     folded = without_advice(folded, code)
-    paid = bool(_PAID[code].search(folded))
+    paid = bool(_PAID[code].search(folded)) and not _DEMAND[code].search(folded)
     for name, (about, trouble, ask) in _STORIES[code].items():
         if name == "parcel" and paid:
             continue
