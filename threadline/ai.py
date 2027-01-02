@@ -76,6 +76,57 @@ def _skip_obvious_enabled() -> bool:
         "on", "1", "true", "yes"
     )
 
+
+# Second opinion on borderline cases, off unless REPORTIT_AI_ESCALATE_MODEL
+# names a model (say claude-sonnet-5-6). When the first review's score falls
+# in the borderline band, or its confidence is LOW, or it calls a message
+# clean that the rules call malicious, the same prompt goes once more to that
+# model and its answer is used instead. At most one extra call per review,
+# only on the server's key (a person's own key is never charged for it), and
+# any failure keeps the first review's answer.
+_ESCALATE_MIN = 25
+_ESCALATE_MAX = 65
+_ESCALATE_TIMEOUT_S = 20.0
+ESCALATION = "escalation"    # the opinion's field saying whether it ran; only we set it
+
+
+def _env_number(name: str, default: float, low: float, high: float) -> float:
+    try:
+        value = float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+    if value != value:    # nan
+        return default
+    return min(max(value, low), high)
+
+
+def escalate_model() -> str:
+    """The second opinion's model as the Claude API names it, or "" when off.
+    Also takes the OpenRouter spelling: anthropic/claude-sonnet-5.6."""
+    name = os.environ.get("REPORTIT_AI_ESCALATE_MODEL", "").strip()
+    if name.startswith("anthropic/"):
+        name = name[len("anthropic/"):].replace(".", "-")
+    return name
+
+
+def escalate_band() -> tuple[int, int]:
+    low = int(_env_number("REPORTIT_AI_ESCALATE_MIN", _ESCALATE_MIN, 0, 100))
+    high = int(_env_number("REPORTIT_AI_ESCALATE_MAX", _ESCALATE_MAX, 0, 100))
+    return (low, high) if low <= high else (_ESCALATE_MIN, _ESCALATE_MAX)
+
+
+def should_escalate(opinion: dict, rules_score) -> bool:
+    """True when the first review is too close to call: its score is inside
+    the band, it is LOW confidence, or it calls clean what the rules call
+    malicious. A clear answer that agrees with the rules is never escalated."""
+    score = opinion.get("risk_score")
+    if type(score) is not int:
+        return False
+    low, high = escalate_band()
+    if low <= score <= high or opinion.get("confidence") == "LOW":
+        return True
+    return type(rules_score) is int and rules_score >= MALICIOUS_AT and score < SUSPICIOUS_AT
+
 # Seconds to wait for the model. The SDK's own default is 10 minutes with
 # retries, which turns one slow response into a scan that looks frozen.
 # Giving up costs little: the caller keeps the heuristic score, and
@@ -497,7 +548,7 @@ def parse_opinion(text: str) -> dict:
     if data.get("confidence") not in ("HIGH", "MEDIUM", "LOW"):
         raise ValueError("confidence must be HIGH, MEDIUM or LOW")
     # Marks only we set: nothing an AI writes can say its words are ours.
-    for mark in (OURS, WORDS):
+    for mark in (OURS, WORDS, ESCALATION):
         data.pop(mark, None)
     # Our line in the words is taken out where they are shown (agree_with_result),
     # so it never costs the AI its score.
@@ -849,9 +900,47 @@ def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
         raise ValueError("AI review declined by the model")
     if response.stop_reason == "max_tokens":
         raise ValueError("AI analysis was cut off before it finished")
-    text = ""
+    opinion = parse_opinion(_answer_text(response))
+    second = escalate_model()
+    if api_key is not None or not second or second == model:
+        return opinion
+    if not should_escalate(opinion, case.get("score")):
+        return {**opinion, ESCALATION: {"ran": False}}
+    return _escalate(client, second, prompt, opinion)
+
+
+def _answer_text(response) -> str:
     for block in response.content:
         if block.type == "text":
-            text = block.text
-            break
-    return parse_opinion(text)
+            return block.text
+    return ""
+
+
+def _escalate(client, model: str, prompt: str, first: dict) -> dict:
+    """The second opinion from `model` on the same prompt, or `first` when it
+    fails in any way. One call, no retry, no backup model, a short wait: the
+    person already has a usable answer. The field ESCALATION says what
+    happened, with numbers and names only, never the message."""
+    started = time.monotonic()
+    output_config: dict = {"format": {"type": "json_schema", "schema": _SCHEMA}}
+    if accepts_effort(model):
+        output_config["effort"] = os.environ.get("REPORTIT_AI_ESCALATE_EFFORT", "").strip() or _EFFORT
+    seen = {"ran": True, "model": model, "first_score": first["risk_score"]}
+    response = None
+    try:
+        response = client.beta.messages.create(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            output_config=output_config,
+            system=_SYSTEM,
+            messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+            timeout=_env_number("REPORTIT_AI_ESCALATE_TIMEOUT", _ESCALATE_TIMEOUT_S, 1, API_TIMEOUT_S),
+        )
+        if response.stop_reason in ("refusal", "max_tokens"):
+            raise ValueError("second opinion gave no usable answer")
+        second = parse_opinion(_answer_text(response))
+    except Exception as e:
+        record_usage("escalate", model, started, response, error=e)
+        return {**first, ESCALATION: {**seen, "outcome": type(e).__name__}}
+    record_usage("escalate", model, started, response)
+    return {**second, ESCALATION: {**seen, "outcome": "adopted"}}
