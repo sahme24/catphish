@@ -122,6 +122,22 @@ def test_the_page_runs_no_script():
     assert not re.search(r"<script|\son[a-z]+\s*=|javascript:", PAGE, re.I)
 
 
+def test_its_menu_is_the_one_every_page_has():
+    front = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    menu = re.compile(r'<nav[^>]* aria-label="Main menu">(.*?)</nav>')
+    assert menu.search(PAGE)[1].replace(' aria-current="page"', "") == menu.search(front)[1]
+    assert '<a href="/research" aria-current="page">Research</a>' in PAGE
+
+
+def test_the_cent_sign_does_not_bring_the_whole_letter_file(site):  # noqa: F811
+    browser, base = site
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(base + "/research", wait_until="networkidle")
+    files = page.evaluate("performance.getEntriesByType('resource').map(r => r.name.split('/').pop()).filter(n => n.endsWith('.woff2')).sort()")
+    assert files == ["figtree-cent.woff2", "figtree-latin.woff2", "gabarito-latin.woff2"]
+    page.close()
+
+
 @pytest.mark.parametrize("width", [390, 1280])
 def test_a_visitor_gets_from_the_front_page_to_january(site, width):  # noqa: F811
     browser, base = site

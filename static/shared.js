@@ -260,12 +260,16 @@ const CatPhish = {
      path. `opts.overlay` lays the bar transparently over whatever comes
      next (the landing page's illustration) instead of on its own strip.
      The bar is there at once, and only its links wait for the answer to who is
-     signed in. The front page brings the same bar along (static/index.html). */
+     signed in. Our server sends the front page's bar (static/index.html) along
+     with every page, so it is drawn here only when that one is missing. */
   async topbar(active, opts = {}) {
     const bar = document.getElementById("topbar");
     if (!bar.querySelector(".navbar")) {
       bar.innerHTML = this.header(active, opts.overlay);
       bar.querySelector(".navbar").classList.add("asking");
+    }
+    for (const a of bar.querySelectorAll(".nav-links a")) {
+      if (a.getAttribute("href") === active) { a.className = "active"; a.setAttribute("aria-current", "page"); }
     }
     const press = (button, act) => { const b = bar.querySelector(button); if (b) b.onclick = act; };
     press(".dismiss", () => this.dismissBanner());
@@ -297,7 +301,7 @@ const CatPhish = {
       };
     }
     return {
-      links: link("/#answers", "Answers") + link("/#checks", "Checks") + link("/#trust", "Privacy") + link("/faq", "FAQ"),
+      links: link("/#checks", "How it works") + link("/research", "Research") + link("/#trust", "Privacy") + link("/faq", "FAQ"),
       // The right side is a single quiet "Sign in"; the big
       // call to action lives in the hero and the floating pill instead.
       account: `<a href="/login" class="text-link">Sign in</a>`,

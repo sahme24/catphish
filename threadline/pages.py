@@ -24,6 +24,16 @@ _STYLE_FILE = re.compile(r'<link rel="stylesheet" href="/static/([\w./-]+\.css)[
 _STYLE = re.compile(r"(<style>)(.*?)(</style>)", re.S)
 _CSS_NOTE = re.compile(r"""("[^"\n]*"|'[^'\n]*')|/\*.*?\*/""", re.S)
 
+# The bar at the top and the script under it, as the front page has them. Every
+# other page that leaves room for the bar gets a copy, so nothing moves down when
+# shared.js is here, and the colours somebody picked are there from the start.
+_BAR = re.compile(r'<header id="topbar">.+?</header>\n<script>.*?</script>\n', re.S)
+_NO_BAR = '<header id="topbar"></header>\n'
+_COLOURS = """<script>
+try { document.documentElement.dataset.theme = localStorage.getItem("catphish-theme") || "dark"; } catch (e) { /* it keeps nothing */ }
+</script>
+"""
+
 FOREVER = "public, max-age=31536000, immutable"
 
 
@@ -59,9 +69,21 @@ def _read(page: Path, changed: tuple) -> tuple[str, tuple[str, ...]]:
     return text, tuple(sorted({m[1] for m in _FILE.finditer(text)}))
 
 
+def _bar(root: Path) -> str:
+    """The front page's bar for any other page. Its links wait until shared.js knows who it is."""
+    front = root / "index.html"
+    try:
+        found = _BAR.search(_read(front, _stamp(front))[0])
+    except OSError:
+        return ""
+    return _COLOURS + found[0].replace('class="navbar overlay"', 'class="navbar asking"', 1) if found else ""
+
+
 @functools.lru_cache(maxsize=128)
-def _build(page: Path, changed: tuple, root: Path, names: tuple, marks: str, whole: bool) -> tuple[bytes, str, str]:
+def _build(page: Path, changed: tuple, root: Path, names: tuple, marks: str, whole: bool, bar: str) -> tuple[bytes, str, str]:
     text, _ = _read(page, changed)
+    if bar:
+        text = text.replace(_NO_BAR, bar, 1)
     if marks:
         text = text.replace("<html ", f"<html {marks} ", 1)
     if whole:
@@ -94,8 +116,10 @@ class Page(Response):
 
     def __init__(self, page: Path, root: Path, rules: str, marks: str = "", whole: bool = False) -> None:
         changed = _stamp(page)
-        _, files = _read(page, changed)
-        body, self.tag, scripts = _build(page, changed, root, tuple((f, name_of(root / f)) for f in files), marks, whole)
+        text, files = _read(page, changed)
+        bar = _bar(root) if _NO_BAR in text else ""
+        files = sorted({*files, *(m[1] for m in _FILE.finditer(bar))})
+        body, self.tag, scripts = _build(page, changed, root, tuple((f, name_of(root / f)) for f in files), marks, whole, bar)
         super().__init__(body, headers={
             "ETag": self.tag, "Content-Security-Policy": re.sub(r"script-src [^;]*", lambda _: scripts, rules)})
 

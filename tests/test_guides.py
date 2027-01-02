@@ -344,8 +344,8 @@ def test_the_everyday_guides_run_only_their_own_scripts(path):
 def test_the_everyday_guides_start_dark_with_a_way_past_the_menu(path):
     source = _get(path)
     assert '<html lang="en" data-theme="dark">' in source
-    assert '<a class="btn skip" id="skip" href="#main">Skip to content</a>\n<header id="topbar"></header>' in source
-    assert '<main class="guide" id="main">' in source
+    assert '<a class="btn skip" id="skip" href="#main">Skip to content</a>\n<script>\ntry { document.documentElement.dataset.theme' in source
+    assert source.index("</script>\n") < source.index('<header id="topbar">\n') < source.index('<main class="guide" id="main">')
 
 
 def test_the_guides_page_lists_the_everyday_guides_first():
