@@ -50,12 +50,12 @@ def test_every_january_number_is_in_the_report():
 
 
 def _hero():
-    """The crash test card, then the 15,120 recent messages."""
-    return _between(PAGE, '<figure class="scale"', '<figure class="den"'), _between(PAGE, '<section class="recent"', '<section id="nutshell">')
+    """The scale test card, the first of the two cards at the top."""
+    return _between(PAGE, '<figure class="scale"', '<figure class="den"')
 
 
 def test_the_cat_and_its_494_emails_stay():
-    cat = _between(PAGE, '<figure class="den" id="picture">', '<section class="recent"')
+    cat = _between(PAGE, '<figure class="den" id="picture">', '<section id="nutshell">')
     assert "Each dot is a real phishing email<span>494 we had never read, 22 December 2026</span>" in cat
     for count, words in ((345, "caught by the checks"), (135, "more caught by the AI review"), (14, "missed")):
         assert f"<dt>{count}</dt><dd>{words}</dd>" in cat
@@ -63,44 +63,32 @@ def test_the_cat_and_its_494_emails_stay():
 
 def test_every_number_at_the_top_is_in_the_january_report():
     january = _between(REPORT, "## January 2027", "## What we tested")
-    scale, recent = (" ".join(_words(part).split()) for part in _hero())
-    found = [n.rstrip(",.") for n in NUMBER.findall(scale + " " + recent) if not YEAR.fullmatch(n.rstrip(",."))]
-    assert sorted({n for n in found if n not in january}) == ["494", "69.8%", "97.2%"]    # the cat's count and rates, from December
-    december = _between(REPORT, "## Results: with the AI review", "## What each part adds")
-    assert "69.8% (345 of 494" in december and "97.2% (480 of 494" in december
+    scale = " ".join(_words(_hero()).split())
+    found = [n.rstrip(",.") for n in NUMBER.findall(scale) if not YEAR.fullmatch(n.rstrip(",."))]
+    assert sorted({n for n in found if n not in january}) == ["494"]    # the cat's count, from December
+    assert "69.8% (345 of 494" in _between(REPORT, "## Results: with the AI review", "## What each part adds")
     assert "The cat's 494 emails" in scale
     assert "more than 770,000 distinct messages and links" in january and "more than 1.76 million times in all" in january
+    assert "More than 770,000 distinct messages and links, scanned more than 1.76 million times in all. 0 crashes." in scale
     for count, words in (("462,728", "recent and made-up links"), ("129,616", "public texts, real and AI-written"),
                          ("117,586", "full emails, mostly 2025 and 2026"), ("50,000", "made-up stress messages")):
         assert f"{count} {words}" in scale
+
+
+def test_the_top_is_two_cards_and_the_rates_live_in_january():
+    top = _between(PAGE, '<div class="open">', '<section id="nutshell">')
+    scale = " ".join(_words(_hero()).split())
+    assert top.count("<figure") == 2 and top.rstrip().endswith("</figure>\n  </div>")
+    assert '<figcaption class="what" id="scale-title">January 2027 scale tests</figcaption>' in _hero()
+    assert "0 crashes" in scale and "%" not in scale and "crash test" not in scale and "Offline checks alone" not in scale
+    assert _hero().rstrip().endswith('<a class="more" href="#january-2027">See the January results</a>\n    </figure>')
+    assert 'class="recent"' not in PAGE and "67.7%" not in top
+    january = _words(_between(PAGE, '<section id="january">', '<section id="appendix">'))
+    report = _between(REPORT, "## January 2027", "## What we tested")
     for rate, count in (("67.7%", "130 of 192"), ("3.5%", "455 of 13,184"), ("23.5%", "42 of 179"), ("0.4%", "2 of 488")):
-        assert rate in recent and count in recent and re.search(re.escape(rate) + r"\W+" + re.escape(count), january)
-
-
-def test_the_top_keeps_crash_tests_and_rates_apart():
-    scale, recent = (" ".join(_words(part).split()) for part in _hero())
-    assert "crash test" in scale and "0 crashes" in scale and "%" not in scale
-    assert "Offline checks alone, no AI review" in scale
-    assert "Offline rules only · AI review off" in recent
-    assert ("These numbers are offline checks alone: AI review, SpamAssassin, saved scam lists, and the link sandbox were all "
-            "turned off. The live site runs AI review on top (in December's test above, AI review lifted phishing catch rate "
-            "from 69.8% to 97.2%).") in recent
-    assert recent.index("Offline rules only") < recent.index("15,120") < recent.index("67.7%")
-    assert "weak spot" in recent
-    assert '<a class="more" href="#january-2027">' in _hero()[1]
+        assert rate in january and count in january and re.search(re.escape(rate) + r"\W+" + re.escape(count), report)
     assert PAGE.count('id="january-2027"') == 1
     assert '<h2 id="january-2027">January 2027' in PAGE
-
-
-@pytest.mark.parametrize("shape", ["wide", "tall"])
-def test_the_recent_picture_has_one_dot_for_each_message(shape):
-    picture = re.search(rf'<svg class="dots {shape}".*?</svg>', PAGE, re.S).group(0)
-
-    def dots(name):
-        lines = re.search(rf'class="{name}" d="([^"]+)"', picture).group(1)
-        return sum((int(length) - 1) // 10 + 1 for length in re.findall(r"v(\d+)", lines))
-
-    assert (dots("scam"), dots("plain")) == (948, 14172)
 
 
 def test_january_says_checks_alone_and_keeps_the_weak_spot():
@@ -145,7 +133,7 @@ def test_a_visitor_gets_from_the_front_page_to_january(site, width):  # noqa: F8
     page.wait_for_url(base + "/research")
     assert page.locator("script").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
-    jump = page.locator('.recent a[href="#january-2027"]')
+    jump = page.locator('.scale a[href="#january-2027"]')
     assert jump.bounding_box()["height"] >= 44
     jump.click()
     page.wait_for_url(base + "/research#january-2027")
@@ -160,7 +148,7 @@ def test_the_top_fits_the_screen_and_is_drawn_to_scale(site, width):  # noqa: F8
     page.goto(base + "/research", wait_until="networkidle")
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
     # No words stick out of their card, or out of their tile on the map.
-    assert page.evaluate("""() => ['.scale', '.den', '.recent', '.map li'].flatMap(name => [...document.querySelectorAll(name)])
+    assert page.evaluate("""() => ['.scale', '.den', '.map li'].flatMap(name => [...document.querySelectorAll(name)])
       .flatMap(card => { const edge = card.getBoundingClientRect(), words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), out = [];
         while (words.nextNode()) { const range = document.createRange(); range.selectNodeContents(words.currentNode);
           for (const b of words.currentNode.textContent.trim() ? range.getClientRects() : [])
@@ -172,7 +160,7 @@ def test_the_top_fits_the_screen_and_is_drawn_to_scale(site, width):  # noqa: F8
     each = {".links": 462728, ".texts": 129616, ".mails": 117586, ".stress": 50000, ".recent-sq": 15120, ".cat-sq": 494}
     per = [area[name] / count for name, count in each.items()]
     assert max(per) / min(per) < 1.12
-    assert page.locator(".recent svg:visible").count() == 1
+    assert page.locator(".recent").count() == 0
     page.close()
 
 
