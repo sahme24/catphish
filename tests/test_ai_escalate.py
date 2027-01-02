@@ -316,6 +316,10 @@ def test_the_deadline_never_passes_the_cap(fake, monkeypatch):
     "claude\x07x", "claude\tx", "claude\x1b[31m", "claude?x=1", "claude&x", "claude#x",
     "https://evil.example/v1", "http://x", "//evil", "anthropic/../x",
     "anthropic/a/b", "-leading-dash", " claude-sonnet-5-6", "a" * 129, "clau\u0434e",
+    # URL schemes without "//"
+    "https:example.invalid", "http:example.com", "mailto:example", "file:etc",
+    "data:text", "javascript:x", "ftp:host", "ws:x", "wss:x", "file:/etc/passwd",
+    "data:text/html", "javascript:alert(1)", "view-source:x", "https:evil.example",
 ])
 def test_an_unsafe_model_name_turns_it_off_and_is_never_logged(
         fake, monkeypatch, caplog, bad):
@@ -380,3 +384,127 @@ def test_a_clear_answer_never_asks_for_budget(fake, monkeypatch):
     fake.replies = [response(answer(90))]
     ai.analyze_case(case(), may_escalate=lambda: asked.append(1) or True)
     assert asked == []
+
+
+@pytest.mark.parametrize("name", [
+    "claude-sonnet-5-6", "claude-sonnet-5.6", "anthropic/claude-sonnet-5.6",
+    "anthropic/claude-sonnet-5.6:beta", "anthropic/claude-sonnet-5.6:free",
+    "openai/gpt-5.4:extended", "us.anthropic.claude-sonnet-4-20250514-v1:0",
+])
+def test_real_model_ids_pass_the_check(name):
+    assert ai._valid_model_name(name)
+
+
+@pytest.mark.parametrize("name", [
+    "https:example.invalid", "http:example.com", "mailto:example", "file:etc",
+    "data:text", "javascript:x", "claude-5-6:a:b", "anthropic/x:a.b", "anthropic/x:",
+    "claude-sonnet-5-6:" + "a" * 33,
+])
+def test_a_colon_is_only_a_short_tag_at_the_end(name):
+    assert not ai._valid_model_name(name)
+
+
+def test_tagged_model_ids_are_used(monkeypatch):
+    for given, expected in [
+            ("anthropic/claude-sonnet-5.6:beta", "claude-sonnet-5-6:beta"),
+            ("us.anthropic.claude-sonnet-4-20250514-v1:0",
+             "us.anthropic.claude-sonnet-4-20250514-v1:0")]:
+        monkeypatch.setenv("REPORTIT_AI_ESCALATE_MODEL", given)
+        assert ai.escalate_model() == expected
+
+
+def _second_opinion_threads():
+    import threading
+    return [t for t in threading.enumerate() if t.name == "ai-second-opinion"]
+
+
+def _wait_for_free_slots(seconds=5.0):
+    import time
+    end = time.monotonic() + seconds
+    while ai._escalate_workers and time.monotonic() < end:
+        time.sleep(0.01)
+    assert ai._escalate_workers == 0
+
+
+def _fill_every_slot(release):
+    """Leaves _ESCALATE_MAX_WORKERS calls stalled past their deadline, like
+    a DNS lookup the system has not given up on yet."""
+    closed = []
+    client = SimpleNamespace(close=lambda: closed.append(True))
+    for _ in range(ai._ESCALATE_MAX_WORKERS):
+        with pytest.raises(TimeoutError):
+            ai._within(0.01, client, lambda: release.wait(30))
+    assert len(closed) == ai._ESCALATE_MAX_WORKERS
+    return _second_opinion_threads()
+
+
+def test_when_every_slot_is_stuck_no_new_thread_starts(fake, monkeypatch):
+    """With _ESCALATE_MAX_WORKERS stalled calls in flight, a new borderline
+    review skips the second opinion at once, starts no thread, spends no
+    guest budget and keeps the first answer. Once the stalled calls end,
+    their slots are free again and second opinions run as before."""
+    import threading
+    import time
+    _wait_for_free_slots()
+    release = threading.Event()
+    try:
+        stuck = _fill_every_slot(release)
+        assert len(stuck) == ai._ESCALATE_MAX_WORKERS
+        assert ai._escalate_workers == ai._ESCALATE_MAX_WORKERS
+        on(monkeypatch)
+        charged = []
+        fake.replies = [response(answer(42, summary="First look."))]
+        threads_before = threading.active_count()
+        started = time.monotonic()
+        opinion = ai.analyze_case(case(), may_escalate=lambda: charged.append(1) or True)
+        assert time.monotonic() - started < 0.5
+        assert threading.active_count() == threads_before
+        assert len(_second_opinion_threads()) == ai._ESCALATE_MAX_WORKERS
+        assert len(fake.requests) == 1
+        assert charged == []
+        assert opinion["risk_score"] == 42
+        assert opinion["summary"] == "First look."
+        assert opinion[ai.ESCALATION] == {"ran": False, "outcome": "saturated"}
+    finally:
+        release.set()
+    for t in stuck:
+        t.join(5)
+    _wait_for_free_slots()
+    fake.requests.clear()
+    fake.replies = [response(answer(42)), response(answer(55, summary="Second look."))]
+    opinion = ai.analyze_case(case())
+    assert len(fake.requests) == 2
+    assert opinion["risk_score"] == 55
+    assert opinion[ai.ESCALATION]["outcome"] == "adopted"
+    _wait_for_free_slots()
+
+
+def test_slots_filling_after_the_check_still_start_no_thread(fake, monkeypatch):
+    """If the last slot goes between the early check and the call, the call
+    still starts no thread and the first answer stands."""
+    import threading
+    _wait_for_free_slots()
+    release = threading.Event()
+    try:
+        _fill_every_slot(release)
+        monkeypatch.setattr(ai, "_escalate_busy", lambda: False)
+        on(monkeypatch)
+        fake.replies = [response(answer(42))]
+        threads_before = threading.active_count()
+        opinion = ai.analyze_case(case())
+        assert threading.active_count() == threads_before
+        assert len(fake.requests) == 1
+        assert opinion["risk_score"] == 42
+        assert opinion[ai.ESCALATION] == {"ran": False, "outcome": "saturated"}
+    finally:
+        release.set()
+    _wait_for_free_slots()
+
+
+def test_a_slot_is_freed_when_the_call_fails_or_finishes():
+    _wait_for_free_slots()
+    client = SimpleNamespace()
+    assert ai._within(1, client, lambda: "ok") == "ok"
+    with pytest.raises(ValueError):
+        ai._within(1, client, lambda: (_ for _ in ()).throw(ValueError("x")))
+    _wait_for_free_slots()

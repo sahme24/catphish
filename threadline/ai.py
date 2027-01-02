@@ -88,6 +88,13 @@ def _skip_obvious_enabled() -> bool:
 _ESCALATE_MIN = 25
 _ESCALATE_MAX = 65
 _ESCALATE_TIMEOUT_S = 20.0
+# At most this many second opinions wait on the network at once. A call that
+# passes its deadline is left behind, and its thread can live on (a stuck DNS
+# lookup, say) until the system gives up on it; once every slot is held by one,
+# new reviews skip the second opinion instead of starting more threads.
+_ESCALATE_MAX_WORKERS = 8
+_escalate_lock = threading.Lock()
+_escalate_workers = 0
 ESCALATION = "escalation"    # the opinion's field saying whether it ran; only we set it
 
 
@@ -105,11 +112,23 @@ def _env_number(name: str, default: float, low: float, high: float) -> float:
 # or digit: no spaces, line breaks, control characters, query characters or
 # URLs. Anything else turns the second opinion off.
 _MODEL_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
+# A colon may only start a short tag at the end, and only after a provider
+# ("anthropic/claude-sonnet-5.6:beta") or after a versioned name that holds a
+# digit and a dash or dot ("us.anthropic.claude-sonnet-4-20250514-v1:0").
+# So "https:example.invalid", "mailto:x" and "data:text/html" are refused.
+_STEM = r"[a-zA-Z0-9][a-zA-Z0-9._-]*"
+_TAG = r":[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}"
+_PROVIDER_TAG = re.compile(f"{_STEM}/{_STEM}{_TAG}")
+_VERSION_TAG = re.compile(f"(?=[^:]*[0-9])(?=[^:]*[-.]){_STEM}{_TAG}")
 _warned_model: str | None = None
 
 
 def _valid_model_name(name: str) -> bool:
-    return bool(_MODEL_NAME.fullmatch(name)) and "//" not in name
+    if not _MODEL_NAME.fullmatch(name) or "//" in name:
+        return False
+    if ":" not in name:
+        return True
+    return bool(_PROVIDER_TAG.fullmatch(name) or _VERSION_TAG.fullmatch(name))
 
 
 def escalate_model() -> str:
@@ -944,6 +963,8 @@ def _analyze_case(case: dict, api_key: UserKey | None = None,
         return opinion
     if not should_escalate(opinion, case.get("score")):
         return {**opinion, ESCALATION: {"ran": False}}
+    if _escalate_busy():    # checked first, so a guest's budget is not spent on it
+        return _skipped_busy(opinion)
     if not may_escalate():
         return {**opinion, ESCALATION: {"ran": False, "outcome": "no_budget"}}
     return _escalate(client, second, prompt, opinion)
@@ -982,6 +1003,8 @@ def _escalate(client, model: str, prompt: str, first: dict) -> dict:
         second = parse_opinion(_answer_text(response))
         if not _plain_actions(second):
             raise ValueError("second opinion's actions are not all text")
+    except _Saturated:
+        return _skipped_busy(first)
     except Exception as e:
         record_usage("escalate", model, started, response, error=e)
         return {**first, ESCALATION: {**seen, "outcome": type(e).__name__}}
@@ -989,12 +1012,45 @@ def _escalate(client, model: str, prompt: str, first: dict) -> dict:
     return {**second, ESCALATION: {**seen, "outcome": "adopted"}}
 
 
+def _skipped_busy(opinion: dict) -> dict:
+    logger.info("AI second opinion skipped: all %d slots are busy", _ESCALATE_MAX_WORKERS)
+    return {**opinion, ESCALATION: {"ran": False, "outcome": "saturated"}}
+
+
+class _Saturated(Exception):
+    """Every second opinion slot is taken, so no call was made."""
+
+
+def _escalate_busy() -> bool:
+    with _escalate_lock:
+        return _escalate_workers >= _ESCALATE_MAX_WORKERS
+
+
+def _take_slot() -> bool:
+    global _escalate_workers
+    with _escalate_lock:
+        if _escalate_workers >= _ESCALATE_MAX_WORKERS:
+            return False
+        _escalate_workers += 1
+        return True
+
+
+def _free_slot() -> None:
+    global _escalate_workers
+    with _escalate_lock:
+        _escalate_workers = max(0, _escalate_workers - 1)
+
+
 def _within(seconds: float, client, call):
     """call() with a hard limit on the total wall time. The SDK's timeout
     caps each network phase, not the whole request, so the call runs on its
     own thread and after `seconds` we stop waiting, close the client (which
     ends its connection) and raise TimeoutError. The client never retries
-    (max_retries=0 in _client)."""
+    (max_retries=0 in _client). The thread holds one of
+    _ESCALATE_MAX_WORKERS slots until it ends; with none free, _Saturated is
+    raised and no thread starts."""
+    if not _take_slot():
+        raise _Saturated()
     result: dict = {}
     done = threading.Event()
 
@@ -1004,9 +1060,14 @@ def _within(seconds: float, client, call):
         except BaseException as e:
             result["error"] = e
         finally:
+            _free_slot()
             done.set()
 
-    threading.Thread(target=run, name="ai-second-opinion", daemon=True).start()
+    try:
+        threading.Thread(target=run, name="ai-second-opinion", daemon=True).start()
+    except BaseException:
+        _free_slot()
+        raise
     if not done.wait(seconds):
         close = getattr(client, "close", None)
         if callable(close):
