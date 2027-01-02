@@ -348,7 +348,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     lang_findings += disguise_findings(disguised)
     # Text aimed at the AI analyst, hidden HTML included. Plain code, so
     # the message can't talk its way past it.
-    lang_findings += injection_findings(email.subject, email.body_text, *email.pages)
+    lang_findings += injection_findings(email.subject, email.body_text, *email.pages, hidden=email.body_hidden)
 
     if command := message_finding(words):
         lang_findings.append(command)
