@@ -393,7 +393,7 @@
   <div class="open">
     <div class="intro">
       <h1>How we learned to trust CatPhish&nbsp;AI</h1>
-      <p class="sub">We tested it on thousands of real messages, to see what it catches, what it misses and when not to lean on it. Then we ran more than 770,000 messages and links through it, to see if it would break.</p>
+      <p class="sub">We tested it on thousands of real messages, to see what it catches, what it misses and when not to lean on it. Then we ran more than 770,000 messages and links through its offline checks, without sending any of them to an AI company.</p>
       <div class="by">
         <span class="face"><img src="/static/art/salman-ahmed.jpg" alt="Salman Ahmed" width="48" height="48"></span>
         <p><b>Salman Ahmed</b><span>Founder, CatPhish AI</span><i> · </i><span>December 2026</span><span class="upd">Updated January 2027</span></p>
@@ -402,12 +402,12 @@
     <figure class="scale" id="scale" aria-labelledby="scale-title">
       <figcaption class="what" id="scale-title">January 2027 scale tests</figcaption>
       <p class="huge">770,000+</p>
-      <p class="said">More than 770,000 distinct messages and links, scanned more than 1.76 million times in all. <b>0 crashes.</b></p>
+      <p class="said">More than 770,000 distinct messages and links tested, across emails, texts and web links.</p>
       <ul class="map">
         <li class="links"><b>462,728</b>recent and made-up links</li>
         <li class="texts"><b>129,616</b>public texts, real and <span>AI-written</span></li>
         <li class="mails"><b>117,586</b>full emails, mostly 2025 and 2026</li>
-        <li class="stress"><b>50,000</b>made-up stress messages</li>
+        <li class="stress"><b>50,000</b>made-up tricky messages</li>
       </ul>
       <div class="sizes">
         <span class="same"><i class="sq recent-sq"></i><span>The 15,120 recent messages, also counted, at the same scale</span></span>
@@ -747,17 +747,17 @@
     <div class="pair">
       <div>
         <h3>At scale</h3>
-        <p>To look for crashes, hangs and slow spots, we ran much bigger collections through the same offline checks. With the 15,120 above, that is more than 770,000 distinct messages and links, run through the checks more than 1.76 million times. Nothing crashed.</p>
-        <p class="dim">The made-up links, the stress messages and the AI-written texts only test that nothing breaks. None of them is in any rate on this page.</p>
+        <p>We also ran much bigger collections of links, texts and emails through the same offline checks, without sending any of them to an AI company. With the 15,120 above, that is more than 770,000 distinct messages and links.</p>
+        <p class="dim">Only real messages count towards a rate. The made-up links, the made-up tricky messages and the AI-written texts are in none of the rates on this page. The <a href="https://github.com/sahme24/catphish/blob/main/docs/benchmark.md" target="_blank" rel="noopener">full report</a> has the engineering detail.</p>
       </div>
       <div style="align-self:center">
         <table class="t">
-          <thead><tr><th scope="col">Test, checks alone</th><th scope="col">Messages</th><th scope="col">Crashes</th></tr></thead>
+          <thead><tr><th scope="col">Collection</th><th scope="col">Items checked</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Recent and made-up links<small>Each checked alone, as a text and inside an email</small></th><td>462,728</td><td>0</td></tr>
-            <tr><th scope="row">Public text messages<small>2003 to 2026, real and AI-written</small></th><td>129,616</td><td>0</td></tr>
-            <tr><th scope="row">Full emails<small>Mostly 2025 and 2026</small></th><td>117,586</td><td>0</td></tr>
-            <tr><th scope="row">Made-up stress messages<small>Built to break the checks</small></th><td>50,000</td><td>0, and no hangs</td></tr>
+            <tr><th scope="row">Recent and made-up links<small>Each checked alone, as a text and inside an email</small></th><td>462,728</td></tr>
+            <tr><th scope="row">Public text messages<small>2003 to 2026, real and AI-written</small></th><td>129,616</td></tr>
+            <tr><th scope="row">Full emails<small>Mostly 2025 and 2026</small></th><td>117,586</td></tr>
+            <tr><th scope="row">Made-up tricky messages<small>Unusual cases, built to test the checks</small></th><td>50,000</td></tr>
           </tbody>
         </table>
         <details class="numbers"><summary>Rates on the real messages in those runs</summary>

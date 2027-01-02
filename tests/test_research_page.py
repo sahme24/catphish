@@ -68,10 +68,10 @@ def test_every_number_at_the_top_is_in_the_january_report():
     assert sorted({n for n in found if n not in january}) == ["494"]    # the cat's count, from December
     assert "69.8% (345 of 494" in _between(REPORT, "## Results: with the AI review", "## What each part adds")
     assert "The cat's 494 emails" in scale
-    assert "more than 770,000 distinct messages and links" in january and "more than 1.76 million times in all" in january
-    assert "More than 770,000 distinct messages and links, scanned more than 1.76 million times in all. 0 crashes." in scale
+    assert "more than 770,000 distinct messages and links" in january and "No message in these larger runs was sent to an AI company." in january
+    assert "More than 770,000 distinct messages and links tested, across emails, texts and web links." in scale
     for count, words in (("462,728", "recent and made-up links"), ("129,616", "public texts, real and AI-written"),
-                         ("117,586", "full emails, mostly 2025 and 2026"), ("50,000", "made-up stress messages")):
+                         ("117,586", "full emails, mostly 2025 and 2026"), ("50,000", "made-up tricky messages")):
         assert f"{count} {words}" in scale
 
 
@@ -80,7 +80,7 @@ def test_the_top_is_two_cards_and_the_rates_live_in_january():
     scale = " ".join(_words(_hero()).split())
     assert top.count("<figure") == 2 and top.rstrip().endswith("</figure>\n  </div>")
     assert '<figcaption class="what" id="scale-title">January 2027 scale tests</figcaption>' in _hero()
-    assert "0 crashes" in scale and "%" not in scale and "crash test" not in scale and "Offline checks alone" not in scale
+    assert "%" not in scale and "crash" not in scale.lower() and "Offline checks alone" not in scale
     assert _hero().rstrip().endswith('<a class="more" href="#january-2027">See the January results</a>\n    </figure>')
     assert 'class="recent"' not in PAGE and "67.7%" not in top
     january = _words(_between(PAGE, '<section id="january">', '<section id="appendix">'))
@@ -98,6 +98,21 @@ def test_january_says_checks_alone_and_keeps_the_weak_spot():
     assert "Too few to estimate reliably" in page and "0 of 15 ordinary ones" in page
     assert "App template emails were flagged about twice as often as list mail." in page
     assert "account and sign-in notices" not in page
+
+
+def test_visitors_read_about_results_not_crash_tests():
+    """Crash and stress test detail is for the team and lives in docs/benchmark.md."""
+    words = " ".join(_words(PAGE).split()).lower()
+    for phrase in ("0 crashes", "nothing crashed", "crash", "no hangs", "stress messages", "1.76 million", "if it would break"):
+        assert phrase not in words, phrase
+    scale = _words(_between(PAGE, "<h3>At scale</h3>", '<section id="appendix">'))
+    assert "without sending any of them to an AI company" in scale and "Only real messages count towards a rate." in scale
+    table = _between(PAGE, "<h3>At scale</h3>", "<summary>Rates on the real messages in those runs")
+    assert '<thead><tr><th scope="col">Collection</th><th scope="col">Items checked</th></tr></thead>' in table
+    for count in ("462,728", "129,616", "117,586", "50,000"):
+        assert f"<td>{count}</td></tr>" in table, count
+    assert "docs/benchmark.md" in table
+    assert "0 crashes" in REPORT    # the engineering report keeps its stress test tables
 
 
 def test_figure_5_caption_is_the_last_thing_in_its_figure():
