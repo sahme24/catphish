@@ -49,21 +49,52 @@ def test_every_january_number_is_in_the_report():
     assert [n for n in found if n not in report] == []
 
 
-def test_the_top_of_the_page_points_to_january():
-    box = _between(PAGE, '<aside class="update"', "</aside>")
-    words = " ".join(_words(box).split())
-    assert PAGE.index('id="picture"') < PAGE.index(box) < PAGE.index('<section id="nutshell">')
-    assert "January 2027 update" in words
-    assert "offline checks alone, with no AI review" in words
-    assert "494 emails in the picture above are December's test, the one with the AI review" in words
-    # Only these figures, and the January ones are in that part of the report.
-    assert [n for n in NUMBER.findall(words) if not YEAR.fullmatch(n)] == ["15,120", "770,000", "494"]
+def _hero():
+    """The crash test card, then the 15,120 recent messages."""
+    return _between(PAGE, '<figure class="scale"', '<figure class="den"'), _between(PAGE, '<section class="recent"', '<section id="nutshell">')
+
+
+def test_the_cat_and_its_494_emails_stay():
+    cat = _between(PAGE, '<figure class="den" id="picture">', '<section class="recent"')
+    assert "Each dot is a real phishing email<span>494 we had never read, 22 December 2026</span>" in cat
+    for count, words in ((345, "caught by the checks"), (135, "more caught by the AI review"), (14, "missed")):
+        assert f"<dt>{count}</dt><dd>{words}</dd>" in cat
+
+
+def test_every_number_at_the_top_is_in_the_january_report():
     january = _between(REPORT, "## January 2027", "## What we tested")
-    assert "15,120 messages, mostly dated 2025 and 2026" in january
-    assert "more than 770,000 distinct messages and links" in january
-    assert '<a href="#january-2027">' in box
+    scale, recent = (" ".join(_words(part).split()) for part in _hero())
+    found = [n.rstrip(",.") for n in NUMBER.findall(scale + " " + recent) if not YEAR.fullmatch(n.rstrip(",."))]
+    assert sorted({n for n in found if n not in january}) == ["494"]    # the cat's own count, from December
+    assert "The cat's 494 emails" in scale
+    assert "more than 770,000 distinct messages and links" in january and "more than 1.76 million times in all" in january
+    for count, words in (("462,728", "recent and made-up links"), ("129,616", "public texts, real and AI-written"),
+                         ("117,586", "full emails, mostly 2025 and 2026"), ("50,000", "made-up stress messages")):
+        assert f"{count} {words}" in scale
+    for rate, count in (("67.7%", "130 of 192"), ("3.5%", "455 of 13,184"), ("23.5%", "42 of 179"), ("0.4%", "2 of 488")):
+        assert rate in recent and count in recent and re.search(re.escape(rate) + r"\W+" + re.escape(count), january)
+
+
+def test_the_top_keeps_crash_tests_and_rates_apart():
+    scale, recent = (" ".join(_words(part).split()) for part in _hero())
+    assert "crash test" in scale and "0 crashes" in scale and "%" not in scale
+    assert "Offline checks alone, no AI review" in scale
+    assert "offline checks alone, with no AI review" in recent and "can't be set beside the cat's" in recent
+    assert "weak spot" in recent
+    assert '<a class="more" href="#january-2027">' in _hero()[1]
     assert PAGE.count('id="january-2027"') == 1
     assert '<h2 id="january-2027">January 2027' in PAGE
+
+
+@pytest.mark.parametrize("shape", ["wide", "tall"])
+def test_the_recent_picture_has_one_dot_for_each_message(shape):
+    picture = re.search(rf'<svg class="dots {shape}".*?</svg>', PAGE, re.S).group(0)
+
+    def dots(name):
+        lines = re.search(rf'class="{name}" d="([^"]+)"', picture).group(1)
+        return sum((int(length) - 1) // 10 + 1 for length in re.findall(r"v(\d+)", lines))
+
+    assert (dots("scam"), dots("plain")) == (948, 14172)
 
 
 def test_january_says_checks_alone_and_keeps_the_weak_spot():
@@ -108,16 +139,34 @@ def test_a_visitor_gets_from_the_front_page_to_january(site, width):  # noqa: F8
     page.wait_for_url(base + "/research")
     assert page.locator("script").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
-    # Nothing in the box is cut off or sticks out of it.
-    assert page.evaluate("""() => { const box = document.querySelector('.update'), edge = box.getBoundingClientRect();
-      return box.scrollWidth <= box.clientWidth && [...box.querySelectorAll('h2, p, a')].every(el => {
-        const b = el.getBoundingClientRect();
-        return b.left > edge.left && b.right < edge.right && b.top > edge.top && b.bottom < edge.bottom; }); }""")
-    jump = page.locator('.update a[href="#january-2027"]')
+    jump = page.locator('.recent a[href="#january-2027"]')
     assert jump.bounding_box()["height"] >= 44
     jump.click()
     page.wait_for_url(base + "/research#january-2027")
     assert 0 <= page.locator("#january-2027").bounding_box()["y"] < 100
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 360, 390, 601, 820, 1101, 1280, 1440])
+def test_the_top_fits_the_screen_and_is_drawn_to_scale(site, width):  # noqa: F811
+    browser, base = site
+    page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+    page.goto(base + "/research", wait_until="networkidle")
+    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+    # No words stick out of their card, or out of their tile on the map.
+    assert page.evaluate("""() => ['.scale', '.den', '.recent', '.map li'].flatMap(name => [...document.querySelectorAll(name)])
+      .flatMap(card => { const edge = card.getBoundingClientRect(), words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), out = [];
+        while (words.nextNode()) { const range = document.createRange(); range.selectNodeContents(words.currentNode);
+          for (const b of words.currentNode.textContent.trim() ? range.getClientRects() : [])
+            if (b.left < edge.left || b.right > edge.right || b.top < edge.top - 1 || b.bottom > edge.bottom + 1) out.push(words.currentNode.textContent); }
+        return out; })""") == []
+    # The same area stands for the same count, in the tiles and in the two squares.
+    area = page.evaluate("""() => Object.fromEntries(['.links', '.texts', '.mails', '.stress', '.recent-sq', '.cat-sq'].map(name => {
+      const b = document.querySelector('.scale ' + name).getBoundingClientRect(); return [name, b.width * b.height]; }))""")
+    each = {".links": 462728, ".texts": 129616, ".mails": 117586, ".stress": 50000, ".recent-sq": 15120, ".cat-sq": 494}
+    per = [area[name] / count for name, count in each.items()]
+    assert max(per) / min(per) < 1.12
+    assert page.locator(".recent svg:visible").count() == 1
     page.close()
 
 
