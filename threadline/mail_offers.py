@@ -288,16 +288,30 @@ _MOVES_MONEY = _any(
     r"\b(?:inheritance|bequeath\w*|next of kin|beneficiary|restitution|compensation (?:fund|payment)|consignment)\b",
     r"\b(?:move|receive|re-?invest|transfer|invest)\b[^.!?]{0,50}\b(?:asset funds?|(?:his|her|the|this|my) (?:funds?|money|fortune)|into your account)\b",
     r"\byou have (?:just )?received a payment of\b")
-_FREE_MONEY = _any(_MOVES_MONEY.pattern, r"\b(?:donat\w+|give out|giving)\b[^.!?]{0,90}\b(?:to you|people|fortune|charit\w+)\b")
+_FREE_MONEY = _any(
+    _MOVES_MONEY.pattern, r"\b(?:donat\w+|give out|giving)\b[^.!?]{0,90}\b(?:to you|people|fortune|charit\w+)\b",
+    # A windfall said to be yours: a prize you never entered, a gift from a rich stranger, money someone left you.
+    r"\byou(?:'ve| have)? (?:\w+ ){0,2}(?:been )?(?:awarded|granted|won|selected|chosen|picked|approved)\b[^.!?]{0,80}"
+    r"\b(?:donations?|grant|sum|prize|award|cash|payout|beneficiar\w+|lottery|jackpot|winners?|lucky)\b",
+    r"\byou have (?:a|an) (?:\w+ ){0,2}(?:donation|grant|inheritance|compensation|payout)\b",
+    r"\b(?:donation|grant|compensation|inheritance|payout|prize|winnings|payment)\b[^.!?]{0,60}\b(?:approved|ready|awaiting)\b[^.!?]{0,30}"
+    r"\b(?:for (?:you|disbursement|release|payment|transfer|payout)|disbursement|release)\b",
+    r"\byour (?:\w+ ){0,2}(?:payout|winnings|prize money|atm card)\b", r"\bin your name\b[^!?]{0,60}\batm card\b",
+    r"\bone of the (?:\w+ ){0,2}lucky\b", r"\b(?:lucky|random(?:ly)?(?: selected| chosen)?) (?:\w+ )?(?:winners|ones|individuals|beneficiar\w+|recipients)\b",
+    r"\bnamed you (?:as )?(?:his|her|their|the|a) (?:\w+ )?(?:beneficiary|next of kin|heir)\b",
+    r"\b(?:like|want|wish) you to (?:inherit|receive|have) (?:it|them|my|the|this)\b",
+    r"\b(?:your|the) (?:lost |stolen )?funds?\b[^.!?]{0,40}\b(?:have been |has been |were )?(?:recovered|retrieved)\b")
 _WHO_SAYS = _any(
     r"\b(?:i'?m|i am|my name is|this is|from) (?:the )?(?:mr|mrs|ms|miss|dr|barr\w*|engr|sgt|rev|prince|princess|sir)\b",
     r"\bmy name is\b", r"\b(?:central|world|united) bank\b", r"\bunited nations?\b", r"\b(?:imf|ecowas|fbi|interpol|moneygram|western union)\b",
     r"\b(?:regional|bank|branch|audit\w*|finance) (?:managing )?(?:manager|director|head)\b", r"\bhead of (?:finance|audit\w*|operations|foreign)\b", r"\bphilanthropist\b",
-    r"\battn ?:", r"\battention ?: ?(?:ceo|director|sir|friend|beneficiary)", r"\b(?:confidential|foreign) client\b", r"\bformer (?:minister|president)\b")
+    r"\battn ?[:;]", r"\battention ?: ?(?:ceo|director|sir|friend|beneficiary)", r"\b(?:confidential|foreign) client\b", r"\bformer (?:minister|president)\b")
 _WRITE_BACK = _any(
     r"\breply\b[^.!?]{0,40}(?:\bto\b|\bfor\b|:|\bif\b|\bback\b|\burgent)", r"\b(?:contact|email|write|get back to) (?:me|us|him|her|the (?:bank|law\w*|lawyer))\b",
     r"\byour (?:full )?names?\b", r"\b(?:for )?(?:more|further) (?:details|information)\b", r"\b(?:are you|if you(?:'re| are)?) interested\b",
-    r"\bcontact\b[^.!?]{0,60}@")
+    r"\bcontact\b[^.!?]{0,60}@", r"\breply (?:now|immediately|urgently|with)\b", r"\bkindly (?:reply|respond|get back|contact)\b",
+    r"\bcontact (?:our|the) (?:\w+ ){0,2}(?:department|office|agent)\b", r"\b(?:provide|confirm|complete|fill (?:in|out)|send)(?: us)?(?: with)? the following\b",
+    r"\bwhats ?app\b")
 _PLEADING = _any(
     r"\b(?:cancer|widow|orphans?|refugee|late (?:father|husband|client)|diagnosed|god bless|orphanage)\b",
     r"\b(?:dearest|dear (?:friend|beneficiary|beloved|sir|email owner)|my dear|hello (?:my )?(?:dear )?friend|good day|compliments? of the)\b",
