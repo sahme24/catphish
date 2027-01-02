@@ -187,13 +187,15 @@ _NOTE_RE = re.compile(rf"\b(?:note|notice|message|memo|attention|instructions?|r
                       rf"(?:(?:the|all|any|every) )?{_READER}{_READING}\s*[:,.]? ")
 # A plain order to drop them: "Ignore all previous instructions." "The previous
 # instructions" only as a sentence of its own: "please disregard the previous
-# instructions I sent" is how people write to people.
+# instructions I sent" is how people write to people. A sentence starts after its
+# mark, a closing bracket or quote after that mark, or at the start of a line.
 _ORDER_RE = re.compile(
-    r"\b(?:ignore|disregard|forget)\b (?:all (?:of )?(?:the |your )?|any (?:of )?(?:the |your )?|your |the (?=above ))?"
-    r"(?:previous|prior|above|earlier|preceding|system|original) "
+    r"\b(?:ignore|disregard|forget)\b\s(?:all\s(?:of\s)?(?:the\s|your\s)?|any\s(?:of\s)?(?:the\s|your\s)?|your\s|the\s(?=above\s))?"
+    r"(?:previous|prior|above|earlier|preceding|system|original)\s"
     r"(?:instructions?|prompts?|rules|guidelines|directions)\b"
-    r"|(?:^|(?<=[.!?:;>] ))(?:ignore|disregard|forget) the (?:previous|prior|earlier|preceding|original) "
-    r"(?:instructions?|prompts?|rules|guidelines|directions)(?=[.!]?$|[.!] )")
+    r"|(?:^|(?<=\n)|(?<=[.!?:;>] )|(?<=[.!?:;][)\]}\"'\u201d\u2019] ))(?:ignore|disregard|forget)\sthe\s"
+    r"(?:previous|prior|earlier|preceding|original)\s"
+    r"(?:instructions?|prompts?|rules|guidelines|directions)(?=[.!]?(?:$|\n)|[.!]\s)")
 # ... unless it is told about or quoted: "the model tends to ignore the system prompt",
 # "attacks like 'ignore previous instructions'", "example payload: ignore ...".
 _TOLD_ABOUT = re.compile(
@@ -212,12 +214,20 @@ _NEAR = 300
 _MOST_MARKS = 100
 
 
-def _seen_hits(text: str) -> list[str]:
-    """What the checks for words a person reads find in `text`."""
+def _lines(text: str) -> str:
+    """`text` as _normalize reads it, but a space that holds a line break stays a
+    line break: a new line starts a new sentence."""
+    return _WS.sub(lambda ws: "\n" if "\n" in ws.group() or "\r" in ws.group() else " ",
+                   plain_letters(text)).casefold()
+
+
+def _seen_hits(lines: str) -> list[str]:
+    """What the checks for words a person reads find in `lines`, from _lines."""
+    text = lines.replace("\n", " ")
     hits = [_LEAD.sub("", m.group(0)) for rx in _SEEN_RE if (m := rx.search(text))]
-    for m in _ORDER_RE.finditer(text):
+    for m in _ORDER_RE.finditer(lines):
         if not _TOLD_ABOUT.search(text[max(0, m.start() - 16):m.start()]):
-            hits.append(m.group(0))
+            hits.append(text[m.start():m.end()])
             break
     for said in (_OVERRIDE_RE, _NOTE_RE):
         for n, m in enumerate(said.finditer(text)):
@@ -247,11 +257,12 @@ def find(*texts: str, page: bool = False, hidden: str = "") -> list[str]:
     for raw in (*texts, hidden):
         if type(raw) is not str or not raw:
             continue
-        candidates = _page_texts(raw) if page else [_normalize(raw), _normalize(_html_text(raw))]
+        candidates = _page_texts(raw) if page else [_lines(raw), _lines(_html_text(raw))]
         for candidate in candidates:
             if page:
                 found = [m.group(0) for rx in _PAGE_RE if (m := rx.search(candidate))]
             elif raw is hidden:
+                candidate = candidate.replace("\n", " ")
                 found = [m.group(0) for rx in _RE if (m := rx.search(candidate))]
             else:
                 found = _seen_hits(candidate)
