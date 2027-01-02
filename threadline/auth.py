@@ -326,10 +326,33 @@ def _group_sites(email: ParsedEmail) -> set[str]:
             group.update(_ADDRESS.findall(said), (f"{a}@{b}" for a, b in _LIST_ID.findall(said)))
     if not group & sent_to:
         return set()
-    sites = {address.rsplit("@", 1)[-1] for address in group}
+    # No group lives at a free mailbox or a site where anyone gets an address: there the
+    # group's name on an email says nothing about who reads the replies.
+    sites = {site for address in group if not _anyones(site := address.rsplit("@", 1)[-1])}
     if email.proven_domains or {email.spf, email.dkim, email.dmarc} != {"unknown"}:
-        sites = set(filter(_owned_by(email.proven_domains), sites))
+        proven = _owned_by(email.proven_domains)
+        own = _checked_by_group(email, sent_to - group)
+        sites = {site for site in sites if proven(site) or own and _registered_domain(site) == own}
     return sites
+
+
+def _checked_by_group(email: ParsedEmail, others: set[str]) -> str:
+    """The site of the group's own server, when that is the one that checked the email: a
+    group that keeps what it passes on checks the person who wrote, not itself. Then the
+    group takes the bounces too, and nobody else the email went to gets mail there, or
+    the server that checked it is theirs."""
+    site = _registered_domain(email.checked_by.lower()) if "." in email.checked_by else ""
+    bounces = _registered_domain(email.return_path.rsplit("@", 1)[-1].lower()) if "@" in email.return_path else ""
+    if not site or bounces != site or _fail(email.spf):
+        return ""
+    if any(_registered_domain(address.rsplit("@", 1)[-1]) == site for address in (*others, email.delivered_to) if address):
+        return ""
+    return site
+
+
+def _anyones(domain: str) -> bool:
+    """True for a free mailbox or a site where anyone can get an address."""
+    return domain.lower() in FREEMAIL or _registered_domain(domain.lower()) in FREEMAIL or is_shared_site(domain)
 
 
 def group_mail(email: ParsedEmail) -> bool:

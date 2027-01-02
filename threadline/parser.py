@@ -564,6 +564,7 @@ class ParsedEmail:
     forwarded: bool = False          # another mailbox passed it on, and that broke its sign-in checks
     auth_earlier_pass: bool = False  # they passed there
     proven_domains: tuple[str, ...] = ()  # domains a passing sign-in check names
+    checked_by: str = ""              # the server that wrote those checks, "" if not shown
     to_addr: str = ""                # who it was sent to, "" if not shown
     delivered_to: str = ""           # the mailbox it arrived in, "" if not shown
     cut: bool = False                # too long or too tangled to read in full
@@ -1325,6 +1326,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         forwarded=passed_on,
         auth_earlier_pass=passed_on,
         proven_domains=_proven_domains(own),
+        checked_by=_server(own[0]) if own else "",
         attachments=att_meta,
         attachment_blobs=att_blobs,
         images=_images(parts),
