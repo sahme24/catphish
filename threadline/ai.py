@@ -970,12 +970,8 @@ def _analyze_case(case: dict, api_key: UserKey | None = None,
         return opinion
     if not should_escalate(opinion, case.get("score")):
         return {**opinion, ESCALATION: {"ran": False}}
-    if _escalate_busy():    # checked first, so a guest's budget is not spent on it
-        return _skipped_busy(opinion)
     check_budget = may_escalate if may_escalate is not None else (_may_escalate_ctx.get() or (lambda: True))
-    if not check_budget():
-        return {**opinion, ESCALATION: {"ran": False, "outcome": "no_budget"}}
-    return _escalate(client, second, prompt, opinion)
+    return _escalate(client, second, prompt, opinion, check_budget)
 
 
 def _answer_text(response) -> str:
@@ -985,17 +981,33 @@ def _answer_text(response) -> str:
     return ""
 
 
-def _escalate(client, model: str, prompt: str, first: dict) -> dict:
+def _escalate(client, model: str, prompt: str, first: dict,
+              may_escalate=lambda: True) -> dict:
     """The second opinion from `model` on the same prompt, or `first` when it
     fails in any way. One call, no retry, no backup model, a short wait: the
     person already has a usable answer. The field ESCALATION says what
-    happened, with numbers and names only, never the message."""
+    happened, with numbers and names only, never the message.
+
+    A worker slot is reserved before `may_escalate` is asked, so a budget is
+    only charged for a call that has a slot to run in. From then on the slot
+    is always freed: here when the budget says no or raises, otherwise by
+    _within, which owns it from the moment it is called."""
     started = time.monotonic()
     output_config: dict = {"format": {"type": "json_schema", "schema": _SCHEMA}}
     if accepts_effort(model):
         output_config["effort"] = os.environ.get("REPORTIT_AI_ESCALATE_EFFORT", "").strip() or _EFFORT
     seen = {"ran": True, "model": model, "first_score": first["risk_score"]}
     deadline = _env_number("REPORTIT_AI_ESCALATE_TIMEOUT", _ESCALATE_TIMEOUT_S, 1, API_TIMEOUT_S)
+    if not _take_slot():
+        return _skipped_busy(first)
+    try:
+        allowed = may_escalate()
+    except BaseException:
+        _free_slot()
+        raise
+    if not allowed:
+        _free_slot()
+        return {**first, ESCALATION: {"ran": False, "outcome": "no_budget"}}
     response = None
     try:
         response = _within(deadline, client, lambda: client.beta.messages.create(
@@ -1005,14 +1017,12 @@ def _escalate(client, model: str, prompt: str, first: dict) -> dict:
             system=_SYSTEM,
             messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
             timeout=deadline,
-        ))
+        ), slot_held=True)
         if response.stop_reason in ("refusal", "max_tokens"):
             raise ValueError("second opinion gave no usable answer")
         second = parse_opinion(_answer_text(response))
         if not _plain_actions(second):
             raise ValueError("second opinion's actions are not all text")
-    except _Saturated:
-        return _skipped_busy(first)
     except Exception as e:
         record_usage("escalate", model, started, response, error=e)
         return {**first, ESCALATION: {**seen, "outcome": type(e).__name__}}
@@ -1027,11 +1037,6 @@ def _skipped_busy(opinion: dict) -> dict:
 
 class _Saturated(Exception):
     """Every second opinion slot is taken, so no call was made."""
-
-
-def _escalate_busy() -> bool:
-    with _escalate_lock:
-        return _escalate_workers >= _ESCALATE_MAX_WORKERS
 
 
 def _take_slot() -> bool:
@@ -1049,15 +1054,17 @@ def _free_slot() -> None:
         _escalate_workers = max(0, _escalate_workers - 1)
 
 
-def _within(seconds: float, client, call):
+def _within(seconds: float, client, call, slot_held: bool = False):
     """call() with a hard limit on the total wall time. The SDK's timeout
     caps each network phase, not the whole request, so the call runs on its
     own thread and after `seconds` we stop waiting, close the client (which
     ends its connection) and raise TimeoutError. The client never retries
     (max_retries=0 in _client). The thread holds one of
     _ESCALATE_MAX_WORKERS slots until it ends; with none free, _Saturated is
-    raised and no thread starts."""
-    if not _take_slot():
+    raised and no thread starts. With `slot_held` the caller has already
+    taken that slot and hands it over: it is not taken again, and it is
+    freed exactly once, by the thread or here if the thread cannot start."""
+    if not slot_held and not _take_slot():
         raise _Saturated()
     result: dict = {}
     done = threading.Event()

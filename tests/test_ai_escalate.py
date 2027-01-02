@@ -299,8 +299,13 @@ def test_a_slow_second_opinion_stops_at_the_total_deadline(fake, monkeypatch):
 
 def test_the_deadline_never_passes_the_cap(fake, monkeypatch):
     seen = []
-    monkeypatch.setattr(ai, "_within", lambda seconds, client, call: (
-        seen.append(seconds), call())[1])
+    def within(seconds, client, call, slot_held=False):
+        seen.append(seconds)
+        if slot_held:
+            ai._free_slot()
+        return call()
+
+    monkeypatch.setattr(ai, "_within", within)
     on(monkeypatch)
     for given, expected in [("600", ai.API_TIMEOUT_S), ("0", 1.0), ("nan", 20.0), ("", 20.0)]:
         monkeypatch.setenv("REPORTIT_AI_ESCALATE_TIMEOUT", given)
@@ -479,25 +484,156 @@ def test_when_every_slot_is_stuck_no_new_thread_starts(fake, monkeypatch):
     _wait_for_free_slots()
 
 
-def test_slots_filling_after_the_check_still_start_no_thread(fake, monkeypatch):
-    """If the last slot goes between the early check and the call, the call
-    still starts no thread and the first answer stands."""
+def test_a_full_pool_still_starts_no_thread_without_a_held_slot():
+    """Called without a slot in hand, _within takes one itself, and with
+    none free it raises _Saturated and starts no thread."""
     import threading
     _wait_for_free_slots()
     release = threading.Event()
     try:
         _fill_every_slot(release)
-        monkeypatch.setattr(ai, "_escalate_busy", lambda: False)
-        on(monkeypatch)
-        fake.replies = [response(answer(42))]
         threads_before = threading.active_count()
-        opinion = ai.analyze_case(case())
+        with pytest.raises(ai._Saturated):
+            ai._within(1, SimpleNamespace(), lambda: "never")
         assert threading.active_count() == threads_before
-        assert len(fake.requests) == 1
-        assert opinion["risk_score"] == 42
-        assert opinion[ai.ESCALATION] == {"ran": False, "outcome": "saturated"}
+        assert ai._escalate_workers == ai._ESCALATE_MAX_WORKERS
     finally:
         release.set()
+    _wait_for_free_slots()
+
+
+def test_two_guests_racing_for_the_last_slot_are_charged_once(monkeypatch):
+    """Seven slots stalled, two guests reach the second opinion together.
+    The slot is reserved before the budget is asked, so exactly one guest
+    is charged and gets the second call; the other is told "saturated"
+    without losing budget, and no slot is left taken afterwards."""
+    import threading
+    import time
+    _wait_for_free_slots()
+    on(monkeypatch)
+    for name in ("REPORTIT_AI_ESCALATE_MIN", "REPORTIT_AI_ESCALATE_MAX",
+                 "REPORTIT_AI_ESCALATE_TIMEOUT", "REPORTIT_AI_ESCALATE_EFFORT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(ai, "_MODEL", "claude-haiku-5-5")
+    monkeypatch.setattr(ai, "_FAST_MODEL", "")
+    lock = threading.Lock()
+    together = threading.Barrier(2, timeout=5)
+    second_calls, charges = [], []
+
+    def create(**kwargs):
+        if kwargs["model"] == "claude-sonnet-5-6":
+            with lock:
+                second_calls.append(1)
+            return response(answer(55, summary="Second look."), model="claude-sonnet-5-6")
+        together.wait()    # both first looks end at the same moment
+        return response(answer(42, summary="First look."))
+
+    def charge():
+        with lock:
+            charges.append(1)
+        time.sleep(0.2)    # a slow budget write keeps the window open
+        return True
+
+    monkeypatch.setattr(ai, "_client", lambda key: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
+    release = threading.Event()
+    stalled = []
+    results, errors = [], []
+
+    def guest():
+        try:
+            opinion = ai.analyze_case(case(), may_escalate=charge)
+            with lock:
+                results.append(opinion)
+        except BaseException as e:
+            errors.append(e)
+
+    try:
+        client = SimpleNamespace(close=lambda: None)
+        for _ in range(ai._ESCALATE_MAX_WORKERS - 1):
+            with pytest.raises(TimeoutError):
+                ai._within(0.01, client, lambda: release.wait(30))
+        stalled = _second_opinion_threads()
+        assert ai._escalate_workers == ai._ESCALATE_MAX_WORKERS - 1
+        guests = [threading.Thread(target=guest) for _ in range(2)]
+        for t in guests:
+            t.start()
+        for t in guests:
+            t.join(10)
+    finally:
+        release.set()
+    for t in stalled:
+        t.join(5)
+    assert errors == []
+    assert len(results) == 2
+    assert len(charges) == 1
+    assert len(second_calls) == 1
+    outcomes = sorted(r[ai.ESCALATION]["outcome"] for r in results)
+    assert outcomes == ["adopted", "saturated"]
+    busy = next(r for r in results if r[ai.ESCALATION]["outcome"] == "saturated")
+    assert busy[ai.ESCALATION]["ran"] is False
+    assert busy["risk_score"] == 42
+    _wait_for_free_slots()
+
+
+def test_a_budget_that_says_no_frees_the_slot(fake, monkeypatch):
+    _wait_for_free_slots()
+    on(monkeypatch)
+    fake.replies = [response(answer(42))]
+    opinion = ai.analyze_case(case(), may_escalate=lambda: False)
+    assert opinion[ai.ESCALATION] == {"ran": False, "outcome": "no_budget"}
+    assert len(fake.requests) == 1
+    assert ai._escalate_workers == 0
+
+
+def test_a_budget_check_that_raises_frees_the_slot(fake, monkeypatch):
+    _wait_for_free_slots()
+    on(monkeypatch)
+    fake.replies = [response(answer(42))]
+
+    def broken():
+        raise RuntimeError("budget store down")
+
+    with pytest.raises(RuntimeError):
+        ai.analyze_case(case(), may_escalate=broken)
+    assert len(fake.requests) == 1
+    assert ai._escalate_workers == 0
+
+
+def test_a_thread_that_cannot_start_frees_the_held_slot(monkeypatch):
+    _wait_for_free_slots()
+    assert ai._take_slot()
+
+    class NoThread:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(ai.threading, "Thread", NoThread)
+    with pytest.raises(RuntimeError):
+        ai._within(1, SimpleNamespace(), lambda: "never", slot_held=True)
+    assert ai._escalate_workers == 0
+
+
+def test_a_held_slot_is_not_taken_twice_or_freed_twice():
+    import time
+    _wait_for_free_slots()
+    assert ai._take_slot()
+    assert ai._escalate_workers == 1
+    seen = []
+    assert ai._within(1, SimpleNamespace(), lambda: seen.append(ai._escalate_workers) or "ok",
+                      slot_held=True) == "ok"
+    assert seen == [1]
+    _wait_for_free_slots()
+    assert ai._take_slot() and ai._take_slot()
+    ai._within(1, SimpleNamespace(), lambda: "ok", slot_held=True)
+    end = time.monotonic() + 5
+    while ai._escalate_workers != 1 and time.monotonic() < end:
+        time.sleep(0.01)
+    assert ai._escalate_workers == 1
+    ai._free_slot()
     _wait_for_free_slots()
 
 
