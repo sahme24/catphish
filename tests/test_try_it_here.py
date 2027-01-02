@@ -497,13 +497,14 @@ def test_the_keyboard_keeps_its_place_while_the_cat_checks(site):  # noqa: F811
       }).observe(cat, {subtree: true, childList: true, attributes: true});
     }""")
     page.keyboard.press("Enter")
-    page.locator("#demoCard").wait_for(state="visible")
-    assert set(page.evaluate("held")) == {"demoCat"}
+    page.locator("#demoCard.bad").wait_for(state="visible")
+    # The bank's email has a link, so the cat makes way for the card that opens it, and the keyboard goes along.
+    assert set(page.evaluate("held")) == {"demoClose"}
     assert page.evaluate(FOCUS) == "demoClose"
     # Asked again while it checks, it goes on with the check it has.
     page.keyboard.press("Enter")
     page.evaluate("() => { turns = 0; const cat = document.getElementById('demoCat'); cat.click(); cat.click(); }")
-    page.locator("#demoCard").wait_for(state="visible")
+    page.locator("#demoCard.bad").wait_for(state="visible")
     assert page.evaluate("turns") == 2
     assert page.problems == []
     page.context.close()
@@ -526,4 +527,108 @@ def test_the_answer_comes_into_view_for_the_keyboard_and_takes_nothing_back(site
     card.wait_for(state="visible")
     assert moved != "demoClose" and page.evaluate(FOCUS) == moved
     assert page.problems == []
+    page.context.close()
+
+
+# Every change of the card while it looks: its class, the step it is at and the picture's stage.
+NOTE_LOOKING = """() => {
+  const card = document.getElementById('demoCard');
+  window.seen = []; window.began = performance.now(); window.ended = 0;
+  new MutationObserver(() => {
+    const now = [card.hidden ? 'hidden' : card.className, document.querySelector('#demoCard .steps .now')?.textContent || '',
+      document.querySelector('#demoCard .shot').dataset.at ?? ''].join('|');
+    if (seen[seen.length - 1] !== now) seen.push(now);
+    if (!ended && card.classList.contains('bad')) ended = performance.now();
+  }).observe(card, {subtree: true, childList: true, attributes: true});
+}"""
+
+
+def test_the_pages_the_agent_opens_are_drawn_here():
+    """The pages the AI agent opens are drawn in the script: made-up addresses, nothing fetched."""
+    urls = re.findall(r'url: "([^"]+)"', SCRIPT)
+    assert urls == ["parcel-desk.example/pay", "td-b4nk.example/verify"]
+    assert all(url.split("/")[0].endswith(".example") for url in urls)
+    for word in ("<img", "url(", "src=", "srcset"):
+        assert word not in SCRIPT
+    assert re.findall(r"https?://[^\s\"']+", SCRIPT) == ["http://www.w3.org/2000/svg"]
+    words = " ".join(re.findall(r'(?:saw|what): "([^"]+)"', SCRIPT) + re.findall(r'\["([^"]+)", \d+\]', SCRIPT))
+    assert "AI agent" in SCRIPT and "separate browser" in words and "screenshot" in words
+    assert not re.search("[\u2013\u2014]|--|score|free tier|threshold", words, re.I)
+
+
+@pytest.mark.parametrize("width", [1280, 900])
+def test_the_ai_agent_opens_the_link_and_shows_what_it_saw(site, width):  # noqa: F811
+    """On an email with a link the card shows each step, the page the agent opened and what it saw on it."""
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": width, "height": 900})
+    scans = []
+    page.on("request", lambda request: scans.append(request.url))
+    card, cat, rows = page.locator("#demoCard"), page.locator("#demoCat"), page.locator("#demoList button")
+    for index, url, words in ((2, "td-b4nk.example/verify", "Verify your account"), (0, "parcel-desk.example/pay", "Customs fee due")):
+        if page.locator("#demoBack").is_visible():
+            page.locator("#demoBack").click()
+        rows.nth(index).click()
+        page.evaluate(NOTE_LOOKING)
+        cat.click()
+        # The card opens at once and says what it is doing, as the extension does.
+        assert card.is_visible() and "looking" in card.get_attribute("class")
+        page.locator("#demoCard.bad").wait_for()
+        seen, took = page.evaluate("seen"), page.evaluate("ended - began")
+        steps = [step.split("|")[1] for step in seen if step.startswith("result-card looking")]
+        assert [s for i, s in enumerate(steps) if s and s not in steps[:i]] == [
+            "Checking the sender and the wording", "AI agent opening the link in a separate browser",
+            "Taking a screenshot and reading the page"], seen
+        assert 1200 <= took <= 3000, took
+        shot = card.locator(".shot")
+        assert shot.is_visible() and card.locator(".steps").is_hidden()
+        assert shot.locator(".shot-url").inner_text() == url
+        assert words in shot.locator(".shot-page").inner_text()
+        assert shot.locator("figcaption").inner_text().startswith("What the AI agent saw:")
+        assert url in shot.locator(".shot-window").get_attribute("aria-label")
+        # All of it can be read in the card, with nothing to scroll.
+        assert card.evaluate("el => el.scrollHeight <= el.clientHeight + 1"), width
+        page.locator("#demoClose").click()
+    # An ordinary email stays calm: no steps, no screenshot.
+    if page.locator("#demoBack").is_visible():
+        page.locator("#demoBack").click()
+    rows.nth(1).click()
+    cat.click()
+    assert not card.is_visible()
+    page.locator("#demoCard.ok").wait_for()
+    assert card.locator(".shot").is_hidden() and card.locator(".steps").is_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.problems == [] and scans == []
+    page.context.close()
+
+
+@pytest.mark.parametrize("how", ["another email", "close"])
+def test_a_check_stops_when_the_visitor_moves_on(site, how):  # noqa: F811
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": 1280, "height": 900})
+    card = page.locator("#demoCard")
+    page.locator("#demoCat").click()
+    page.locator("#demoCard.looking .steps .now").wait_for()
+    if how == "close":
+        page.locator("#demoClose").click()
+    else:
+        page.locator("#demoList button").nth(1).click()
+    page.wait_for_timeout(2200)
+    assert not card.is_visible() and page.locator("#demoCat").is_visible()
+    assert page.locator("#demoCat").get_attribute("aria-disabled") is None
+    assert _open_email(page) == ("Your account is locked" if how == "close" else "Notes from today's meeting")
+    assert page.problems == []
+    page.context.close()
+
+
+def test_less_motion_shows_the_screenshot_at_once(site):  # noqa: F811
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page.evaluate(NOTE_LOOKING)
+    page.locator("#demoCat").click()
+    page.locator("#demoCard.bad").wait_for()
+    assert not any("looking" in step for step in page.evaluate("seen"))
+    assert page.evaluate("ended - began") < 400
+    assert page.locator("#demoCard .shot").is_visible()
+    names = page.locator("#demoCard .shot-page").evaluate("el => getComputedStyle(el, '::after').animationName")
+    assert names == "none"
     page.context.close()

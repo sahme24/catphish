@@ -306,7 +306,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
      the start, so nothing moves when the inbox arrives in it: see tryIt(). */
   .stage {
     position: relative; overflow: hidden; scroll-margin-top: 16px;
-    display: grid; grid-template: auto 1fr / minmax(0, 1fr); min-height: 40rem; border-radius: 28px;
+    display: grid; grid-template: auto 1fr / minmax(0, 1fr); min-height: 44rem; border-radius: 28px;
     background: var(--cat); color: var(--cat-ink);
   }
   .stage :focus-visible { outline-color: #0F0F0F; outline-offset: -3px; }
@@ -437,7 +437,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     .sheet { padding: 8px var(--side) 0; }
     .sheet > section { grid-template-columns: minmax(0, 1fr); padding: 32px 0; }
     dl > div { grid-template-columns: 1fr; gap: 4px; }
-    .stage { min-height: 56rem; border-radius: 20px; }
+    .stage { min-height: 61rem; border-radius: 20px; }
     .stage-try { padding: 24px 20px 5px; }
     .stage-try h2 { font-size: 1.5rem; }
     .peek { display: none; }
@@ -445,7 +445,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     .foot-grid { grid-template-columns: 1fr; }
     .foot-cols { grid-template-columns: 1fr 1fr; }
   }
-  @media (max-width: 40em) { .stage { min-height: 64rem; } }
+  @media (max-width: 40em) { .stage { min-height: 68rem; } }
   @media (max-width: 26.25em) {
     .foot-cols { grid-template-columns: 1fr; }
   }

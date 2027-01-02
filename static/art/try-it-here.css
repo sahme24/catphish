@@ -52,6 +52,54 @@
 .result-card li b { font-weight: 600; }
 .result-card li span { grid-column: 2; color: #A8A8A8; font-size: 0.8125rem; }
 .result-card .x { color: #FF6257; }
+/* While it looks: the steps, as the extension shows them, with a turning ring
+   on the one it is at. For an email with a link, the AI agent opens it in a
+   separate browser and the card shows the screenshot it took. */
+/* Beside the words it lies over the mail without making it taller: a long
+   answer, or very large letters, scroll inside the card instead. */
+.result-card { position: absolute; right: 0; bottom: 0; max-height: calc(100% - 64px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3D3D3D transparent; }
+.result-card.looking .answer { color: #F6F6F6; font-size: 1.75rem; }
+.result-card.looking .do { display: none; }
+.result-card .steps { margin: 12px 0 14px; padding: 0; list-style: none; }
+.result-card .steps li { display: block; position: relative; padding: 4px 0 4px 26px; border: 0; color: #8A8A8A; font-size: 0.8125rem; transition: color 0.2s; }
+.result-card .steps li::before { content: ""; position: absolute; left: 1px; top: 6px; width: 12px; height: 12px; border: 2px solid #3D3D3D; border-radius: 50%; }
+.result-card .steps .now { color: #F6F6F6; font-weight: 600; }
+.result-card .steps .now::before { border-top-color: var(--cat); animation: turn 0.8s linear infinite; }
+.result-card .steps .done { color: #A8A8A8; }
+.result-card .steps .done::before { left: 4px; top: 6px; width: 5px; height: 10px; border: solid #43C774; border-width: 0 2.2px 2.2px 0; border-radius: 0; transform: rotate(40deg); }
+@keyframes turn { to { transform: rotate(360deg); } }
+.shot { margin: 0 0 10px; }
+.shot-window { position: relative; overflow: hidden; border: 1px solid #3D3D3D; border-radius: 8px; background: #1A1A1A; }
+.shot-bar { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; background: #1F1F1F; border-bottom: 1px solid #2E2E2E; }
+.shot-bar i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4A4A4A; }
+.shot-url { flex: 1; min-width: 0; margin-left: 6px; padding: 2px 8px; border-radius: 5px; background: #2C2C2C; color: #D6D6D6; font: 500 0.6875rem/1.3 var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-page { position: relative; height: 7.75rem; overflow: hidden; background: #FFFFFF; }
+.shot figcaption { margin-top: 8px; color: #C8C8C8; font-size: 0.8125rem; }
+.shot figcaption b { color: #F6F6F6; font-weight: 600; }
+.result-card.looking .shot figcaption { display: none; }
+/* Opening: a bar runs along the top of the empty page. Then the picture, and a
+   line goes down it as the page is read. */
+.shot[data-at="0"] .shot-window { opacity: 0.35; }
+.shot[data-at="0"] .shot-site, .shot[data-at="1"] .shot-site { visibility: hidden; }
+.shot[data-at="1"] .shot-page::before { content: ""; position: absolute; left: 0; top: 0; height: 3px; width: 100%; background: var(--cat); transform-origin: left; animation: load 0.6s ease-out both; }
+.shot[data-at="2"] .shot-page::after { content: ""; position: absolute; left: 0; right: 0; top: -30%; height: 30%; border-bottom: 2px solid var(--cat); background: linear-gradient(rgba(255, 140, 43, 0), rgba(255, 140, 43, 0.22)); animation: read 0.65s ease-in-out both; }
+@keyframes load { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes read { to { top: 100%; } }
+/* The made-up pages themselves: small, like a real screenshot. */
+.shot-site { height: 100%; color: #1B1B1B; font: 400 0.625rem/1.25 Arial, sans-serif; }
+.shot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 10px; }
+.shot-head b { font-size: 0.8125rem; }
+.shot-body { padding: 6px 10px; }
+.shot-body > p { margin: 0 0 4px; font-size: 0.75rem; font-weight: 700; }
+.shot-fields { display: flex; gap: 6px; }
+.shot-fields span { flex: 1 1 0; min-width: 0; color: #555555; white-space: nowrap; }
+.shot-fields span:first-child { flex-grow: 2.2; }
+.shot-fields i { display: block; margin-top: 2px; padding: 3px 5px; border: 1px solid #BDBDBD; border-radius: 3px; color: #333333; font-style: normal; overflow: hidden; }
+.shot-site em { display: inline-block; margin-top: 6px; padding: 4px 12px; border-radius: 3px; color: #FFFFFF; font-style: normal; font-weight: 700; }
+.shot-site.bank .shot-head { background: #0B6B34; color: #FFFFFF; }
+.shot-site.bank em { background: #0B6B34; }
+.shot-site.parcel .shot-head { background: #FFCB2F; color: #1B1B1B; }
+.shot-site.parcel em { background: #1B1B1B; }
 .result-card .y { color: #43C774; }
 .cat-badge {
   position: absolute; right: 24px; bottom: 28px; display: flex; align-items: center; gap: 10px;
@@ -94,6 +142,7 @@
   to { transform: scale(1.15, 1.6); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .result-card .steps .now::before, .shot-page::before, .shot-page::after { animation: none !important; }
   .next-step::before { animation: none !important; opacity: 0.35; }
   .inbox .next-step::before, .back.next-step::before { transform: scale(2); }
 }
@@ -112,6 +161,6 @@
   .back { margin-left: 12px; }
   .message { max-width: 30rem; padding: 22px 20px; }
   .message .subject { font-size: 1.3125rem; }
-  .result-card { grid-area: 2 / 1; justify-self: stretch; margin: 0 16px 24px; width: auto; padding: 14px 14px 4px; }
+  .result-card { position: relative; grid-area: 2 / 1; justify-self: stretch; margin: 0 16px 24px; width: auto; max-height: none; padding: 14px 14px 4px; }
   .cat-badge { right: 16px; bottom: 20px; }
 }

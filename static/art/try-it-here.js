@@ -18,6 +18,14 @@ function tryItHere() {
         <div class="top">${LYNX}CatPhish<button type="button" id="demoClose" aria-label="Close the answer">&times;</button></div>
         <p class="answer"></p>
         <p class="do"></p>
+        <ol class="steps" hidden></ol>
+        <figure class="shot" hidden>
+          <div class="shot-window" role="img">
+            <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span class="shot-url"></span></div>
+            <div class="shot-page" aria-hidden="true"></div>
+          </div>
+          <figcaption><b>What the AI agent saw:</b> <span></span></figcaption>
+        </figure>
         <ul></ul>
       </div>
       <button type="button" class="cat-badge" id="demoCat">${LYNX}<span></span></button>
@@ -197,16 +205,18 @@ function tryItHere() {
   }
 
   /* Rows are [mark, check, what it found], with x for a warning and y for
-     fine. tests/test_drawn_answers.py runs these emails through the scanner. */
+     fine. `visit` is the page its link opens, drawn in PAGES below.
+     tests/test_drawn_answers.py runs these emails through the scanner. */
   const MAIL = [
     { from: "Parcel Desk", address: "notice@parcel-desk.example", time: "10:32", subject: "Your parcel is on hold",
       body: ["We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender."],
       button: "Pay $1.99", tone: "bad", answer: "Likely scam",
       advice: "Don't click or reply. Open the company's site yourself to check.",
+      visit: { url: "parcel-desk.example/pay", page: "parcel",
+        what: "A page asking for your card number, expiry date and security code",
+        saw: "A payment form on a website made 3 days ago. It wants your full card details." },
       rows: [["x", "Sender", "The address doesn't match the company it names."],
-        ["x", "Wording", "Rushes you and asks for a small payment."],
-        ["x", "Links", "Goes to a website made 3 days ago."],
-        ["y", "Scam lists", "Not listed yet."]] },
+        ["x", "Wording", "Rushes you and asks for a small payment."]] },
     { from: "Maya Chen", address: "maya@fernhillstudio.example", time: "9:47", subject: "Notes from today's meeting",
       body: ["Here are the notes from this morning. We moved the launch to the second week of January, and Leo is updating the plan.", "Tell me if I missed anything."],
       tone: "ok", answer: "Nothing found",
@@ -218,10 +228,11 @@ function tryItHere() {
       body: ["We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed."],
       button: "Confirm password", tone: "bad", answer: "Likely scam",
       advice: "Don't click or sign in. Call the number on the back of your card.",
+      visit: { url: "td-b4nk.example/verify", page: "bank",
+        what: "A bank sign-in page asking for a card number and password",
+        saw: "A fake bank sign-in that asks for your card number and password. The address has a 4 for the a." },
       rows: [["x", "Sender", "The mail records don't back this address."],
-        ["x", "Wording", "Asks for your password and sets a deadline."],
-        ["x", "AI review", "The address has a 4 where the a in Bank should be."],
-        ["y", "Scam lists", "Not listed yet."]] },
+        ["x", "Wording", "Asks for your password and sets a deadline."]] },
     { from: "Dana Wells", address: "dana.wells.office@mailbox.example", time: "7:58", subject: "Quick favour",
       body: ["Are you at your desk? I'm in a meeting and can't talk.", "Please pick up four $100 gift cards for a client today and send me the codes. I'll pay you back."],
       tone: "bad", answer: "Likely scam",
@@ -237,18 +248,38 @@ function tryItHere() {
         ["y", "Wording", "No pressure and no requests for private details."],
         ["y", "Links", "None in this message."]] },
   ];
+  /* The pages the AI agent "opens" for the two emails with a link: drawn here,
+     never fetched. The real extension shows a screenshot from a separate browser. */
+  const PAGES = {
+    bank: `<div class="shot-site bank"><div class="shot-head"><b>TD Bank</b><span>Online banking</span></div>
+      <div class="shot-body"><p>Verify your account</p>
+        <div class="shot-fields"><span>Card number<i>&bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull;</i></span><span>Password<i>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</i></span></div>
+        <em>Verify now</em></div></div>`,
+    parcel: `<div class="shot-site parcel"><div class="shot-head"><b>Parcel Desk</b><span>Redelivery</span></div>
+      <div class="shot-body"><p>Customs fee due: $1.99</p>
+        <div class="shot-fields"><span>Card number<i>&bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull;</i></span><span>Expiry<i>MM/YY</i></span><span>CVV<i>&bull;&bull;&bull;</i></span></div>
+        <em>Pay $1.99</em></div></div>`,
+  };
+  /* What the card says while it looks, as the extension does, and for how long. */
+  const STEPS = [["Checking the sender and the wording", 400],
+    ["AI agent opening the link in a separate browser", 600],
+    ["Taking a screenshot and reading the page", 650]];
   const FIRST = 2, TOUR = [2, 1, 3];   // the email that is open at first, and what the paw opens in turn
   const mail = $("demoMail"), message = $("demoMessage"), card = $("demoCard"), cat = $("demoCat");
   const catWords = cat.querySelector("span");
   const onePane = window.matchMedia("(max-width: 77.5em)");
-  let open = FIRST, timer, guide;
+  let open = FIRST, timers = [], guide;
+  const steps = card.querySelector(".steps"), shot = card.querySelector(".shot");
   const rows = () => $("demoList").querySelectorAll("button");
   const reading = () => mail.classList.contains("reading");
   // Shows the cat's button, or the answer it gave.
   function show(state) {
-    clearTimeout(timer);
-    card.hidden = state !== "answer";
-    cat.hidden = state === "answer";
+    timers.forEach(clearTimeout);
+    timers = [];
+    const looking = state === "checking" && !!MAIL[open].visit && !reduceMotion;
+    card.hidden = state !== "answer" && !looking;
+    cat.hidden = !card.hidden;
+    card.classList.toggle("looking", looking);
     // Not `disabled`, which would take the keyboard off the button while it checks.
     if (state === "checking") cat.setAttribute("aria-disabled", "true");
     else cat.removeAttribute("aria-disabled");
@@ -276,9 +307,42 @@ function tryItHere() {
     mail.classList.add("reading");
     show("unread");
   }
+  // The screenshot of where the link goes, if it has one.
+  function drawVisit(m) {
+    shot.hidden = !m.visit;
+    if (!m.visit) return;
+    shot.querySelector(".shot-url").textContent = m.visit.url;
+    shot.querySelector(".shot-page").innerHTML = PAGES[m.visit.page];
+    shot.querySelector(".shot-window").setAttribute("aria-label", `Screenshot of ${m.visit.url}: ${m.visit.what}`);
+    shot.querySelector("figcaption span").textContent = m.visit.saw;
+  }
+  // The card while it looks, one step after another, for an email with a link.
+  function investigate(then) {
+    const m = MAIL[open];
+    card.className = "result-card looking";
+    card.querySelector(".answer").textContent = "Checking this email";
+    card.querySelector(".do").textContent = "";
+    card.querySelector("ul").replaceChildren();
+    drawVisit(m);
+    shot.dataset.at = "0";
+    steps.hidden = false;
+    steps.replaceChildren(...STEPS.map(([words]) => make("li", words)));
+    let at = 0;
+    const step = () => {
+      [...steps.children].forEach((li, i) => { li.className = i < at ? "done" : i === at ? "now" : ""; });
+      shot.dataset.at = String(at);
+      if (at === STEPS.length) return then();
+      timers.push(setTimeout(step, STEPS[at++][1]));
+    };
+    step();
+  }
+  const lookTime = () => MAIL[open].visit && !reduceMotion ? STEPS.reduce((all, [, ms]) => all + ms, 0) : 700;
   function answer() {
     const m = MAIL[open];
     card.className = "result-card " + m.tone;
+    steps.hidden = true;
+    drawVisit(m);
+    delete shot.dataset.at;
     card.querySelector(".answer").textContent = m.answer;
     card.querySelector(".do").textContent = m.advice;
     card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
@@ -301,19 +365,27 @@ function tryItHere() {
     li.append(button);
     return li;
   }));
+  // Shows the checking, then the answer. `done` runs once the answer is there, and not if the visitor moves on first.
+  function check(done = () => {}) {
+    show("checking");
+    const finish = () => { answer(); done(); };
+    if (card.hidden) timers.push(setTimeout(finish, reduceMotion ? 0 : 700));
+    else investigate(finish);
+  }
   cat.addEventListener("click", e => {
     if (checking()) return;
     guide.finish();
-    show("checking");
-    timer = setTimeout(() => {
+    // The cat makes way for the card when it opens a link, and the keyboard goes along.
+    const onCat = [cat, document.body].includes(document.activeElement);
+    check(() => {
       // The keyboard goes on to the answer only if it hasn't gone somewhere else while the cat looked.
-      const waiting = [cat, document.body].includes(document.activeElement);
-      answer();
+      const waiting = [cat, document.body, card, $("demoClose")].includes(document.activeElement);
       if (!waiting) return;
       $("demoClose").focus({ preventScroll: true });
       // From the keyboard, the answer is brought into view too.
       if (!e.detail) card.scrollIntoView({ block: card.offsetHeight > innerHeight ? "start" : "nearest", behavior: "instant" });
-    }, reduceMotion ? 0 : 700);
+    });
+    if (onCat && !card.hidden) $("demoClose").focus({ preventScroll: true });
   });
   $("demoClose").addEventListener("click", e => { show("unread"); goOn(cat, e); });
   function toList() {
@@ -338,10 +410,10 @@ function tryItHere() {
         }
         await hand.wait(700);
         await hand.press(cat);
-        show("checking");
-        await hand.wait(900);
-        answer();
-        await hand.wait(3200);
+        const link = !!MAIL[open].visit;
+        // It stays a little longer on the screenshot, so there is time to read it.
+        await new Promise((go, stop) => { check(go); hand.wait(lookTime() + 1000).catch(stop); });
+        await hand.wait(link ? 4400 : 3200);
       }
     },
     // The email, the way back to the list when only one pane fits, then the cat.
